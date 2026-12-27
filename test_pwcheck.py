@@ -81,10 +81,28 @@ class Program(unittest.TestCase):
     def test_password_is_never_printed(self):
         self.assertNotIn("Summer2024!", run("Summer2024!"))
 
-    def test_random_password_gets_the_generator_figure(self):
+    def test_random_password_gets_two_tables(self):
         out = run("k9#Tq2vLp8zR")
-        self.assertIn("If it was randomly generated", out)
-        self.assertIn("79 bits in the MD5 column (12 characters from a set of 95)", out)
+        made_up, generated = out.split("=== 2. A password generator made it ===")
+        self.assertIn("=== 1. A person made it up ===", made_up)
+        self.assertIn("MD5 (40 bits)", made_up)
+        self.assertIn("12 characters, 95 choices for each one", generated)
+        self.assertIn("MD5 (79 bits)", generated)
+        for part in (made_up, generated):
+            self.assertEqual(part.count("Rating: "), 1)
+            self.assertEqual(part.count("Time to crack:"), 1)
+
+    def test_other_passwords_get_one_table(self):
+        for password in ("Summer2024!", "correct-horse-battery-staple"):
+            out = run(password)
+            self.assertEqual(out.count("Time to crack:"), 1)
+            self.assertNotIn("===", out)
+
+    def test_very_long_random_password(self):
+        import random
+        rng = random.Random(1)
+        password = "".join(chr(rng.randrange(33, 127)) for _ in range(400))
+        self.assertEqual(run(password).count("Time to crack:"), 2)
 
     def test_four_words_limit_rating_time_and_cost(self):
         out = run("abacus-marigold-cactus-lantern")

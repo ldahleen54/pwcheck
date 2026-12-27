@@ -104,7 +104,7 @@ Use the same single character between words. The check ignores capitalization an
 
 ## Limits
 
-- **Random passwords score too low.** zxcvbn counts about 10 options for each character it doesn't recognize, although a random printable one has 95. `pwcheck` prints a second figure for passwords that look random. It only holds if a generator made the password.
+- **Random passwords get two tables.** Nothing in a password shows who made it. If `pwcheck` finds no word, name, date or keyboard pattern, table 1 assumes that a person made it up and counts about 10 likely choices per character. Table 2 assumes that a password generator made it and counts every possible character, 95 for a mix of letters, digits and symbols.
 - **zxcvbn accepts 72 characters.** For longer passwords zxcvbn sees the first 72 characters. The EFF check still reads the entire phrase.
 - **To state the obvious:** plaintext storage, phishing and malware skip the hash. No length helps there. A different password for every site limits the damage to one account.
 

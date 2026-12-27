@@ -155,6 +155,25 @@ def human_usd(usd):
     return "< $1" if usd < 1 else f"${words(usd)}"
 
 
+def print_result(guesses):
+    """The rating, the number of guesses and the table for one way of guessing the password."""
+    verdict, reason = rating(guesses)
+    print(f"\nRating: {verdict} ({reason})")
+    print(f"Estimated guesses: {words(guesses)}")
+
+    # Bits of security: log2 of the guesses, plus what the slow hash adds, measured in MD5 passes
+    # (the fastest hash, so it adds 0).
+    bits = math.log2(max(guesses, 1))
+    headers = [f"{label} ({bits + math.log2(MD5_PER_GPU / per_gpu):.0f} bits)" for label, per_gpu in HASHES]
+    print("\nTime to crack:")
+    print(f"  {'':<20}" + "".join(f"{h:>22}" for h in headers))
+    for attacker_label, gpus in ATTACKERS:
+        cells = [human_time(crack_seconds(guesses, per_gpu, gpus)) for _, per_gpu in HASHES]
+        print(f"  {attacker_label:<20}" + "".join(f"{c:>22}" for c in cells))
+    cells = [human_usd(rental_usd(guesses, per_gpu)) for _, per_gpu in HASHES]
+    print(f"  {'Rental cost':<20}" + "".join(f"{c:>22}" for c in cells))
+
+
 def pwned_count(password):
     """How often the password appears in breach data. Only the hash prefix is sent."""
     digest = hashlib.sha1(password.encode()).hexdigest().upper()
@@ -191,40 +210,32 @@ def main():
     count = eff_word_count(password)
     if count:
         guesses = min(guesses, 7776 ** count)
-    verdict, reason = rating(guesses)
-    print(f"\nRating: {verdict} ({reason})")
-    print(f"Estimated guesses: {words(guesses)}")
-    if count:
-        print(f"  Using the lower of zxcvbn and 7,776^{count} ({count} EFF words) for rating, time and cost.")
-    if len(password) > ZXCVBN_MAX:
-        print(f"  zxcvbn counted the first {ZXCVBN_MAX} of {len(password)} characters, the most zxcvbn accepts")
-
-    # Bits of security: log2 of the guesses, plus what the slow hash adds, measured in MD5 passes
-    # (the fastest hash, so it adds 0).
-    bits = math.log2(max(guesses, 1))
-    headers = [f"{label} ({bits + math.log2(MD5_PER_GPU / per_gpu):.0f} bits)" for label, per_gpu in HASHES]
-    print("\nTime to crack:")
-    print(f"  {'':<20}" + "".join(f"{h:>22}" for h in headers))
-    for attacker_label, gpus in ATTACKERS:
-        cells = [human_time(crack_seconds(guesses, per_gpu, gpus)) for _, per_gpu in HASHES]
-        print(f"  {attacker_label:<20}" + "".join(f"{c:>22}" for c in cells))
-    cells = [human_usd(rental_usd(guesses, per_gpu)) for _, per_gpu in HASHES]
-    print(f"  {'Rental cost':<20}" + "".join(f"{c:>22}" for c in cells))
-
-    # zxcvbn rates unrecognized characters as brute force at only 10 options each, so a truly
-    # random password scores far too low (24 random printable characters: 80 instead of ~157).
-    # If it was generated randomly, the real figure is length x log2(size of the character set).
+    # zxcvbn counts only 10 options for each character it doesn't recognize: a guess at how people choose.
+    # A generator picks from the whole character set, so for its passwords that is far too low
+    # (24 random printable characters: 80 bits instead of ~157). Nothing in the password shows who
+    # made it. If it looks random, print a table for each case.
     charset = (26 * any(c.islower() for c in password) + 26 * any(c.isupper() for c in password)
                + 10 * any(c.isdigit() for c in password)
                + 33 * any(not c.isalnum() and c.isascii() for c in password)
                + 100 * any(not c.isascii() for c in password))
-    random_bits = len(password) * math.log2(max(charset, 2))
-    patterns = [m["pattern"] for m in r["sequence"]]
-    if not count and all(p == "bruteforce" for p in patterns) and random_bits > bits + 4:
-        # No word, date, keyboard row or repeat found: it looks random, so the character count applies.
-        print(f"\nIf it was randomly generated (e.g. Bitwarden's generator): {random_bits:.0f} bits in the"
-              f" MD5 column ({len(password)} characters from a set of {charset})."
-              " A made-up password gets the lower figure")
+    random_guesses = float(min(charset ** len(password), 10 ** 300))  # a float ends at 10^308
+    looks_random = not count and all(m["pattern"] == "bruteforce" for m in r["sequence"])
+    two_tables = looks_random and random_guesses > 16 * guesses
+
+    if two_tables:
+        print("\nThis password looks random. Use the table that fits how it was made.")
+        print("\n=== 1. A person made it up ===")
+        print("People pick predictable characters, so this counts about 10 likely choices for each one.")
+    print_result(guesses)
+    if count:
+        print(f"\nUsing the lower of zxcvbn and 7,776^{count} ({count} EFF words) for rating, time and cost.")
+    if len(password) > ZXCVBN_MAX:
+        print(f"\nzxcvbn counted the first {ZXCVBN_MAX} of {len(password)} characters, the most it accepts")
+    if two_tables:
+        print("\n=== 2. A password generator made it ===")
+        print(f"The attacker has to try every combination: {len(password)} characters, "
+              f"{charset} choices for each one.")
+        print_result(random_guesses)
     fb = r["feedback"]
     if fb.get("warning"):
         print(f"\nWarning: {fb['warning']}")
