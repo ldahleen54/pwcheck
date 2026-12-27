@@ -105,24 +105,33 @@ def eff_word_count(password, words):
     return 0
 
 
-def phrase_word_count(password, words):
-    """The number of words in a phrase of three or more, 0 if it isn't one. Most of them have to be real
-    words, on the EFF list or known to zxcvbn: random blocks with hyphens are not a phrase."""
+def phrase_guesses(password, words):
+    """Guesses for a phrase of three or more words, 0 if it isn't one: 7,776 for each word, 10 for each
+    character added to them. Most of the words have to be real ones, on the EFF list or known to zxcvbn."""
     count = eff_word_count(password, words)
     if count:
-        return count
-    parts = [p for p in re.split(r"[\W_]+", password.lower()) if p]
-    if len(parts) < 3 or not all(re.fullmatch(r"[^\W\d_]+\d?", p) for p in parts):
-        return 0
+        return 7776 ** count
 
-    def known(part):
-        word = part.rstrip("0123456789")
-        if word in words:
+    def known(word):
+        if word.lower() in words:
             return True
         found = zxcvbn(word[:ZXCVBN_MAX])["sequence"]
-        return len(word) > 2 and len(found) == 1 and found[0]["pattern"] == "dictionary"
+        return len(found) == 1 and found[0]["pattern"] == "dictionary"
 
-    return len(parts) if sum(map(known, parts)) > len(parts) / 2 else 0
+    # "BlueTiger" is two words, "blue-TIGER" too
+    runs = list(re.finditer(r"[A-Z]?[a-z]+|[A-Z]+|[^\W\d_]+", password))
+    long_runs = [m for m in runs if len(m[0]) > 2]
+    if len(long_runs) < 3 or sum(known(m[0]) for m in long_runs) <= len(long_runs) / 2:
+        return 0
+    guesses = 1
+    for m in runs:
+        guesses *= min(7776, 10 ** len(m[0]))
+    # The same single character between all words adds nothing
+    gaps = {password[a.end():b.start()] for a, b in zip(long_runs, long_runs[1:])}
+    added = len(password) - sum(len(m[0]) for m in runs)
+    if len(gaps) == 1 and len(next(iter(gaps))) == 1:
+        added -= len(long_runs) - 1
+    return guesses * 10 ** added
 
 
 def crack_seconds(guesses, guesses_per_sec_per_gpu, gpus):
@@ -226,14 +235,14 @@ def main():
 
     r = zxcvbn(password[:ZXCVBN_MAX])
     guesses = float(r["guesses"])
-    count = phrase_word_count(password, load_eff_words())
-    by_words = bool(count) and 7776 ** count < guesses
+    phrase = min(phrase_guesses(password, load_eff_words()), 10 ** 300)  # a float ends at 10^308
+    by_words = 0 < phrase < guesses
     in_words = sum(len(m["token"]) for m in r["sequence"] if m["pattern"] == "dictionary")
     in_patterns = sum(len(m["token"]) for m in r["sequence"] if m["pattern"] not in ("dictionary", "bruteforce"))
     # Random passwords contain a word of 3 letters now and then, so it takes 4 characters to count.
-    looks_random = not count and in_words + in_patterns < 4
+    looks_random = not phrase and in_words + in_patterns < 4
     if by_words:
-        guesses = float(7776 ** count)
+        guesses = float(phrase)
     elif looks_random:
         # zxcvbn counts only 10 options for each character it doesn't recognize. A generator picks from
         # the whole character set (24 random printable characters: ~157 bits instead of 80).
@@ -241,11 +250,11 @@ def main():
                    + 10 * any(c.isdigit() for c in password)
                    + 33 * any(not c.isalnum() and c.isascii() for c in password)
                    + 100 * any(not c.isascii() for c in password))
-        guesses = float(min(charset ** len(password), 10 ** 300))  # a float ends at 10^308
+        guesses = float(min(charset ** len(password), 10 ** 300))
 
     print(f"\nRating: {rating(guesses)}")
     if not looks_random:
-        print("Password has common words" if count or in_words > 2 else "Password has a common pattern")
+        print("Password has common words" if phrase or in_words > 2 else "Password has a common pattern")
         if len(password) > ZXCVBN_MAX and not by_words:
             print(f"Counted on the first {ZXCVBN_MAX} of {len(password)} characters")
     print_table(guesses, " if randomly generated" if looks_random else "")

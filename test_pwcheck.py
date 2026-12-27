@@ -136,16 +136,25 @@ class Program(unittest.TestCase):
     def test_phrase_with_words_off_the_list(self):
         # "horse" and "eats" are not among the 7,776 words, "zzqqxx" is no word at all
         for phrase, bits in (("correct-horse-battery-staple", 52), ("abacus-marigold-zzqqxx-lantern", 52),
-                             ("purple horse eats flabbergasted cactus", 65), ("abacus-oak!zebra", 39)):
+                             ("purple horse eats flabbergasted cactus", 65), ("abacus-oak!zebra", 42)):
             out = run(phrase)
             self.assertIn(f"MD5 ({bits} bits)", out)
+            self.assertIn("Password has common words", out)
+
+    def test_characters_added_to_a_phrase(self):
+        # 10 guesses for each added character: 3.3 bits
+        for phrase, bits in (("gravel-pancake-walnut-trombone", 52), ("gravel-pancake-walnut-trombone-7#", 62),
+                             ("gravel-pancake-walnut-trombone2024!", 68), ("#7gravel-pancake-walnut-trombone", 58),
+                             ("GravelPancakeWalnutTrombone", 52), ("correct-horse-battery-staple!", 55)):
+            out = run(phrase)
+            self.assertIn(f"MD5 ({bits} bits)", out, phrase)
             self.assertIn("Password has common words", out)
 
     def test_random_blocks_are_no_phrase(self):
         # The first looks like the passwords Apple generates
         words = pwcheck.load_eff_words()
         for password in ("hufxyz-kipwob-gubda3", "aB3-xY9-qQ2-Lm8", "oak-oak"):
-            self.assertEqual(pwcheck.phrase_word_count(password, words), 0)
+            self.assertEqual(pwcheck.phrase_guesses(password, words), 0)
 
     def test_lower_zxcvbn_estimate_wins(self):
         out = run("oak-oak-oak")
