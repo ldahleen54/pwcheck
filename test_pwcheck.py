@@ -106,41 +106,49 @@ class Program(unittest.TestCase):
 
     def test_four_words_limit_rating_time_and_cost(self):
         out = run("abacus-marigold-cactus-lantern")
-        for expected in ("Rating: fair", "3.7 quadrillion", "7,776^4", "MD5 (52 bits)",
+        for expected in ("Rating: fair", "3.7 quadrillion", "Counted as 4 words", "MD5 (52 bits)",
                          "4.6 hours", "$3.2"):
             self.assertIn(expected, out)
 
     def test_six_words_with_generator_options(self):
         out = run("Abacus!Marigold!Cactus8!Lantern!Violet!Tulip")
-        self.assertIn("7,776^6", out)
+        self.assertIn("Counted as 6 words", out)
         self.assertIn("MD5 (78 bits)", out)
 
     def test_hyphens_inside_words(self):
         for word in ("drop-down", "felt-tip", "t-shirt", "yo-yo"):
-            self.assertEqual(pwcheck.eff_word_count(f"oak-{word}-zebra"), 3)
+            self.assertEqual(pwcheck.eff_word_count(f"oak-{word}-zebra", pwcheck.load_eff_words()), 3)
 
     def test_separator_and_digit(self):
         for sep in (" ", "_", "!", "7", "a"):
-            self.assertEqual(pwcheck.eff_word_count(sep.join(["Oak7", "Tulip", "Banana"])), 3)
+            self.assertEqual(pwcheck.eff_word_count(sep.join(["Oak7", "Tulip", "Banana"]), pwcheck.load_eff_words()), 3)
 
-    def test_unmatched_passwords_keep_zxcvbn(self):
-        for password in ("abacus-marigold-zzqqxx-lantern", "q7@Az!k", "oak-oak",
-                         "oak7-zebra8-abacus", "abacus-oak!zebra"):
+    def test_phrase_with_words_off_the_list(self):
+        # "horse" and "eats" are not among the 7,776 words, "zzqqxx" is no word at all
+        for phrase, bits in (("correct-horse-battery-staple", 52), ("abacus-marigold-zzqqxx-lantern", 52),
+                             ("purple horse eats flabbergasted cactus", 65), ("abacus-oak!zebra", 39)):
+            out = run(phrase)
+            self.assertIn(f"MD5 ({bits} bits)", out)
+            self.assertIn("Counted as ", out)
+            self.assertEqual(out.count("Time to crack:"), 1)
+
+    def test_passwords_that_are_no_phrase_keep_zxcvbn(self):
+        # The third looks like the passwords Apple generates: random blocks with hyphens
+        for password in ("q7@Az!k", "oak-oak", "hufxyz-kipwob-gubda3", "aB3-xY9-qQ2-Lm8", "Summer2024!"):
             out = run(password)
-            self.assertNotIn("EFF words", out)
+            self.assertNotIn("Counted as ", out)
             guesses = float(pwcheck.zxcvbn(password)["guesses"])
             self.assertIn("Estimated guesses: " + pwcheck.words(guesses), out)
 
     def test_lower_zxcvbn_estimate_wins(self):
         out = run("oak-oak-oak")
-        self.assertIn("3 EFF words", out)
+        self.assertNotIn("Counted as ", out)
         self.assertIn("Rating: very weak", out)
 
     def test_full_phrase_checked_past_zxcvbn_limit(self):
         prefix = "abdominal-brilliant-albatross-sprinkler-overthrow-unshackle-eastcoast-resistant-"
         self.assertGreater(len(prefix), 72)
-        self.assertIn("9 EFF words", run(prefix + "oak"))
-        self.assertNotIn("EFF words", run(prefix + "zzqqxx"))
+        self.assertIn("Counted as 9 words", run(prefix + "oak"))
 
     def test_longer_than_zxcvbn_accepts(self):
         out = run("k9#Tq2vLp8zR" * 7)

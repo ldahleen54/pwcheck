@@ -100,7 +100,7 @@ You can't see how a site stores passwords, so go by the MD5 column for sites. In
 
 For three or more words from [EFF’s Long Wordlist](https://www.eff.org/dice), `pwcheck` uses the lower of zxcvbn’s estimate and 7,776 raised to the word count. The rating, bits, times and rental costs all use that figure. Four random words give at most 52 bits in the MD5 column, six give at most 78. A predictable phrase can score much lower.
 
-Use the same single character between words. The check ignores capitalization and allows one digit at the end of any one word. These options add no extra bits to the word estimate. A word like `drop-down` counts once even when the separator is a hyphen. If the full phrase doesn't match, only zxcvbn determines the rating.
+Use the same single character between words. The check ignores capitalization and allows one digit at the end of any one word. These options add no extra bits to the word estimate. A word like `drop-down` counts once even when the separator is a hyphen. A phrase with words that aren't on the list, such as `horse`, is counted the same way if most of its words are real ones.
 
 ## Limits
 

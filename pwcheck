@@ -11,6 +11,7 @@ reaches the shell history and nothing is written to disk.
 import argparse
 import hashlib
 import math
+import re
 import sys
 import urllib.request
 from collections import deque
@@ -65,8 +66,7 @@ ZXCVBN_MAX = 72  # zxcvbn 4.5 raises an error for longer passwords
 EFF_LIST = Path(__file__).resolve().with_name("eff_large_wordlist.txt")
 
 
-def eff_word_count(password):
-    """Recognize three or more EFF words with a common separator and one optional digit."""
+def load_eff_words():
     try:
         with EFF_LIST.open(encoding="utf-8") as source:
             words = {line.split()[1] for line in source}
@@ -74,7 +74,11 @@ def eff_word_count(password):
         sys.exit(f"pwcheck: cannot read {EFF_LIST}. Install the EFF list beside pwcheck.")
     if len(words) != 7776:
         sys.exit(f"pwcheck: expected 7,776 distinct words in {EFF_LIST}")
+    return words
 
+
+def eff_word_count(password, words):
+    """Recognize three or more EFF words with a common separator and one optional digit."""
     # A separator can itself occur in a word (e.g. the hyphen in "drop-down").
     # Track possible word boundaries, keeping the shortest valid reading.
     phrase = password.lower()
@@ -99,6 +103,26 @@ def eff_word_count(password):
                         seen.add(state)
                         pending.append((*state, count + 1))
     return 0
+
+
+def phrase_word_count(password, words):
+    """The number of words in a phrase of three or more, 0 if it isn't one. Most of them have to be real
+    words, on the EFF list or known to zxcvbn: random blocks with hyphens are not a phrase."""
+    count = eff_word_count(password, words)
+    if count:
+        return count
+    parts = [p for p in re.split(r"[\W_]+", password.lower()) if p]
+    if len(parts) < 3 or not all(re.fullmatch(r"[^\W\d_]+\d?", p) for p in parts):
+        return 0
+
+    def known(part):
+        word = part.rstrip("0123456789")
+        if word in words:
+            return True
+        found = zxcvbn(word[:ZXCVBN_MAX])["sequence"]
+        return len(word) > 2 and len(found) == 1 and found[0]["pattern"] == "dictionary"
+
+    return len(parts) if sum(map(known, parts)) > len(parts) / 2 else 0
 
 
 def crack_seconds(guesses, guesses_per_sec_per_gpu, gpus):
@@ -207,9 +231,10 @@ def main():
 
     r = zxcvbn(password[:ZXCVBN_MAX])
     guesses = float(r["guesses"])
-    count = eff_word_count(password)
-    if count:
-        guesses = min(guesses, 7776 ** count)
+    count = phrase_word_count(password, load_eff_words())
+    by_words = bool(count) and 7776 ** count < guesses
+    if by_words:
+        guesses = float(7776 ** count)
     # zxcvbn counts only 10 options for each character it doesn't recognize: a guess at how people choose.
     # A generator picks from the whole character set, so for its passwords that is far too low
     # (24 random printable characters: 80 bits instead of ~157). Nothing in the password shows who
@@ -227,8 +252,8 @@ def main():
         print("\n=== 1. A person made it up ===")
         print("People pick predictable characters, so this counts about 10 likely choices for each one.")
     print_result(guesses)
-    if count:
-        print(f"\nUsing the lower of zxcvbn and 7,776^{count} ({count} EFF words) for rating, time and cost.")
+    if by_words:
+        print(f"\nCounted as {count} words, each one picked from a list of 7,776.")
     if len(password) > ZXCVBN_MAX:
         print(f"\nzxcvbn counted the first {ZXCVBN_MAX} of {len(password)} characters, the most it accepts")
     if two_tables:
