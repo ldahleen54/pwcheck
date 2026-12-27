@@ -179,12 +179,12 @@ def human_usd(usd):
     return "< $1" if usd < 1 else f"${words(usd)}"
 
 
-def print_table(guesses, made_by=""):
+def print_table(guesses, condition=""):
     # Bits of security: log2 of the guesses, plus what the slow hash adds, measured in MD5 passes
     # (the fastest hash, so it adds 0).
     bits = math.log2(max(guesses, 1))
     headers = [f"{label} ({bits + math.log2(MD5_PER_GPU / per_gpu):.0f} bits)" for label, per_gpu in HASHES]
-    print(f"\nTime to crack{made_by}: {rating(guesses)}")
+    print(f"\nTime to crack{condition}: {rating(guesses)}")
     print(f"  {'':<20}" + "".join(f"{h:>22}" for h in headers))
     for attacker_label, gpus in ATTACKERS:
         cells = [human_time(crack_seconds(guesses, per_gpu, gpus)) for _, per_gpu in HASHES]
@@ -228,35 +228,26 @@ def main():
     guesses = float(r["guesses"])
     count = phrase_word_count(password, load_eff_words())
     by_words = bool(count) and 7776 ** count < guesses
+    in_words = sum(len(m["token"]) for m in r["sequence"] if m["pattern"] == "dictionary")
+    in_patterns = sum(len(m["token"]) for m in r["sequence"] if m["pattern"] not in ("dictionary", "bruteforce"))
+    # Random passwords contain a word of 3 letters now and then, so it takes 4 characters to count.
+    looks_random = not count and in_words + in_patterns < 4
     if by_words:
         guesses = float(7776 ** count)
-    # zxcvbn counts only 10 options for each character it doesn't recognize: a guess at how people choose.
-    # A generator picks from the whole character set, so for its passwords that is far too low
-    # (24 random printable characters: 80 bits instead of ~157). Nothing in the password shows who
-    # made it. If it looks random, print a table for each case.
-    charset = (26 * any(c.islower() for c in password) + 26 * any(c.isupper() for c in password)
-               + 10 * any(c.isdigit() for c in password)
-               + 33 * any(not c.isalnum() and c.isascii() for c in password)
-               + 100 * any(not c.isascii() for c in password))
-    random_guesses = float(min(charset ** len(password), 10 ** 300))  # a float ends at 10^308
-    looks_random = not count and all(m["pattern"] == "bruteforce" for m in r["sequence"])
-    two_tables = looks_random and random_guesses > 16 * guesses
+    elif looks_random:
+        # zxcvbn counts only 10 options for each character it doesn't recognize. A generator picks from
+        # the whole character set (24 random printable characters: ~157 bits instead of 80).
+        charset = (26 * any(c.islower() for c in password) + 26 * any(c.isupper() for c in password)
+                   + 10 * any(c.isdigit() for c in password)
+                   + 33 * any(not c.isalnum() and c.isascii() for c in password)
+                   + 100 * any(not c.isascii() for c in password))
+        guesses = float(min(charset ** len(password), 10 ** 300))  # a float ends at 10^308
 
-    print_table(guesses, " if a person made it up" if two_tables else "")
-    if two_tables:
-        print_table(random_guesses, " if a password generator made it")
-    if by_words:
-        print(f"\nCounted as {count} words")
-    if len(password) > ZXCVBN_MAX:
-        first = "First table counted" if two_tables else "Counted"
-        print(f"\n{first} on the first {ZXCVBN_MAX} of {len(password)} characters")
-    fb = r["feedback"]
-    if fb.get("warning"):
-        print(f"\nWarning: {fb['warning']}")
-    elif fb.get("suggestions"):
-        print()
-    for s in fb.get("suggestions", []):
-        print(f"Tip: {s}")
+    print_table(guesses, " if randomly generated" if looks_random else "")
+    if not looks_random:
+        print("\nPassword has common words" if count or in_words > 2 else "\nPassword has a common pattern")
+        if len(password) > ZXCVBN_MAX and not by_words:
+            print(f"Counted on the first {ZXCVBN_MAX} of {len(password)} characters")
 
     if args.pwned:
         try:

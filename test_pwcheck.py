@@ -81,33 +81,45 @@ class Program(unittest.TestCase):
     def test_password_is_never_printed(self):
         self.assertNotIn("Summer2024!", run("Summer2024!"))
 
-    def test_random_password_gets_two_tables(self):
-        made_up, generated = run("k9#Tq2vLp8zR").split("Time to crack if a password generator made it: strong")
-        self.assertIn("Time to crack if a person made it up: weak", made_up)
-        self.assertIn("MD5 (40 bits)", made_up)
-        self.assertIn("MD5 (79 bits)", generated)
+    def test_random_password(self):
+        out = run("k9#Tq2vLp8zR")
+        self.assertIn("Time to crack if randomly generated: strong", out)
+        self.assertIn("MD5 (79 bits)", out)
+        self.assertNotIn("Password has", out)
 
-    def test_other_passwords_get_one_table(self):
-        for password in ("Summer2024!", "correct-horse-battery-staple"):
+    def test_short_accidental_word_is_ignored(self):
+        self.assertIn("if randomly generated", run("Vq7#the9!KzXw4$R"))
+
+    def test_common_words(self):
+        for password in ("Summer2024!", "correct-horse-battery-staple", "dragon", "BlueTiger77"):
             out = run(password)
-            self.assertEqual(out.count("Time to crack:"), 1)
-            self.assertNotIn("made it", out)
+            self.assertIn("Password has common words", out)
+            self.assertNotIn("randomly", out)
+
+    def test_common_pattern(self):
+        for password in ("1998-07-23", "abcdefghijk", "zzzzzzzzzzzz"):
+            self.assertIn("Password has ", run(password))
+            self.assertNotIn("randomly", run(password))
+
+    def test_always_one_table(self):
+        for password in ("k9#Tq2vLp8zR", "Summer2024!", "correct-horse-battery-staple", "1998-07-23"):
+            self.assertEqual(run(password).count("Time to crack"), 1)
 
     def test_very_long_random_password(self):
         import random
         rng = random.Random(1)
-        password = "".join(chr(rng.randrange(33, 127)) for _ in range(400))
-        self.assertEqual(run(password).count("Time to crack if"), 2)
+        password = "".join(chr(rng.randrange(33, 127)) for _ in range(72))
+        self.assertIn("if randomly generated: very strong", run(password))
 
     def test_four_words_limit_rating_time_and_cost(self):
         out = run("abacus-marigold-cactus-lantern")
-        for expected in ("Time to crack: fair", "Counted as 4 words", "MD5 (52 bits)",
+        for expected in ("Time to crack: fair", "Password has common words", "MD5 (52 bits)",
                          "4.6 hours", "$3.2"):
             self.assertIn(expected, out)
 
     def test_six_words_with_generator_options(self):
         out = run("Abacus!Marigold!Cactus8!Lantern!Violet!Tulip")
-        self.assertIn("Counted as 6 words", out)
+        self.assertIn("Password has common words", out)
         self.assertIn("MD5 (78 bits)", out)
 
     def test_hyphens_inside_words(self):
@@ -124,26 +136,22 @@ class Program(unittest.TestCase):
                              ("purple horse eats flabbergasted cactus", 65), ("abacus-oak!zebra", 39)):
             out = run(phrase)
             self.assertIn(f"MD5 ({bits} bits)", out)
-            self.assertIn("Counted as ", out)
-            self.assertEqual(out.count("Time to crack:"), 1)
+            self.assertIn("Password has common words", out)
 
-    def test_passwords_that_are_no_phrase_keep_zxcvbn(self):
-        # The third looks like the passwords Apple generates: random blocks with hyphens
-        for password in ("q7@Az!k", "oak-oak", "hufxyz-kipwob-gubda3", "aB3-xY9-qQ2-Lm8", "Summer2024!"):
-            out = run(password)
-            self.assertNotIn("Counted as ", out)
-            bits = pwcheck.math.log2(float(pwcheck.zxcvbn(password)["guesses"]))
-            self.assertIn(f"MD5 ({bits:.0f} bits)", out)
+    def test_random_blocks_are_no_phrase(self):
+        # The first looks like the passwords Apple generates
+        words = pwcheck.load_eff_words()
+        for password in ("hufxyz-kipwob-gubda3", "aB3-xY9-qQ2-Lm8", "oak-oak"):
+            self.assertEqual(pwcheck.phrase_word_count(password, words), 0)
 
     def test_lower_zxcvbn_estimate_wins(self):
         out = run("oak-oak-oak")
-        self.assertNotIn("Counted as ", out)
         self.assertIn("Time to crack: very weak", out)
 
     def test_full_phrase_checked_past_zxcvbn_limit(self):
         prefix = "abdominal-brilliant-albatross-sprinkler-overthrow-unshackle-eastcoast-resistant-"
         self.assertGreater(len(prefix), 72)
-        self.assertIn("Counted as 9 words", run(prefix + "oak"))
+        self.assertIn("MD5 (116 bits)", run(prefix + "oak"))
 
     def test_longer_than_zxcvbn_accepts(self):
         out = run("k9#Tq2vLp8zR" * 7)
