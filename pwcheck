@@ -53,7 +53,7 @@ HASHES = sorted([
 # (row label, number of RTX 5090s), counted as perfectly linear. A real 8x 4090 rig reached 91% of
 # that on MD5 (1198 GH/s against 8 x 164.1 = 1313), so this slightly favours the attacker.
 ATTACKERS = [
-    ("1 GPU (gaming PC)", 1),
+    ("1 GPU", 1),
     ("8-GPU rig", 8),
     ("100 rented GPUs", 100),
     ("10,000 GPUs (state)", 10_000),

@@ -14,7 +14,7 @@ Password has common words
 
 Time to crack:
                                MD5 (25 bits)  BIP39 pass (41 bits)   7-Zip AES (46 bits)   Bitwarden (48 bits)   bcrypt 10 (49 bits)
-  1 GPU (gaming PC)                  instant                13 sec               4.9 min                24 min                48 min
+  1 GPU                              instant                13 sec               4.9 min                24 min                48 min
   8-GPU rig                          instant                 2 sec                36 sec               2.9 min               6.0 min
   100 rented GPUs                    instant               instant                 3 sec                14 sec                29 sec
   10,000 GPUs (state)                instant               instant               instant               instant               instant
