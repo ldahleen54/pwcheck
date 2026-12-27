@@ -13,10 +13,10 @@ Rating: very weak
 Password has common words
 
 Time to crack:
-                         bcrypt 10 (49 bits)   Bitwarden (48 bits)   7-Zip AES (46 bits)  BIP39 pass (41 bits)         MD5 (25 bits)
-  1 GPU (gaming PC)                   48 min                24 min               4.9 min                13 sec               instant
-  8-GPU rig                          6.0 min               2.9 min                36 sec                 2 sec               instant
-  100 rented GPUs                     29 sec                14 sec                 3 sec               instant               instant
+                               MD5 (25 bits)  BIP39 pass (41 bits)   7-Zip AES (46 bits)   Bitwarden (48 bits)   bcrypt 10 (49 bits)
+  1 GPU (gaming PC)                  instant                13 sec               4.9 min                24 min                48 min
+  8-GPU rig                          instant                 2 sec                36 sec               2.9 min               6.0 min
+  100 rented GPUs                    instant               instant                 3 sec                14 sec                29 sec
   10,000 GPUs (state)                instant               instant               instant               instant               instant
   Rental cost                           < $1                  < $1                  < $1                  < $1                  < $1
 ```
@@ -70,15 +70,15 @@ It is read off the table, so the two always agree:
 
 ## The columns
 
-The slowest hash, which gives a password the most protection, is on the left. The speeds are for one RTX 5090.
+The fastest hash, which gives a password the least protection, is on the left. The speeds are for one RTX 5090.
 
 | Column | What the attacker has | Guesses per second | One guess costs |
 |---|---|---|---|
-| **bcrypt 10** | A leaked site database that used bcrypt, the most common hash in recent breaches | 9,525 | bcrypt, cost 10 (2^10 = 1,024 key-setup rounds) |
-| **Bitwarden** | A stolen Bitwarden or Vaultwarden database with the default settings | 19,517 | PBKDF2-HMAC-SHA256, 600,000 iterations, salt = account email |
-| **7-Zip AES** | An encrypted `.7z` archive with 7-Zip's default settings | 94,744 | SHA-256 x 524,288 (2^19) to make the AES-256 key |
-| **BIP39 pass** | A Bitcoin seed phrase that is protected by a passphrase. The standard fixes the rounds, so this can't be made slower | 2,070,876 | PBKDF2-HMAC-SHA512, 2,048 iterations, salt = "mnemonic" + passphrase |
 | **MD5** | A leaked site database that used MD5, the fastest common hash | 220,600,000,000 | one unsalted MD5 pass (no slowdown at all) |
+| **BIP39 pass** | A Bitcoin seed phrase that is protected by a passphrase. The standard fixes the rounds, so this can't be made slower | 2,070,876 | PBKDF2-HMAC-SHA512, 2,048 iterations, salt = "mnemonic" + passphrase |
+| **7-Zip AES** | An encrypted `.7z` archive with 7-Zip's default settings | 94,744 | SHA-256 x 524,288 (2^19) to make the AES-256 key |
+| **Bitwarden** | A stolen Bitwarden or Vaultwarden database with the default settings | 19,517 | PBKDF2-HMAC-SHA256, 600,000 iterations, salt = account email |
+| **bcrypt 10** | A leaked site database that used bcrypt, the most common hash in recent breaches | 9,525 | bcrypt, cost 10 (2^10 = 1,024 key-setup rounds) |
 
 The **bits** next to each name are log2 of the guesses, plus what the slow hash adds compared with MD5. One more bit doubles the work.
 

@@ -46,9 +46,9 @@ class Math(unittest.TestCase):
         self.assertAlmostEqual(pwcheck.BIP39_PER_GPU, 2_070_876, delta=1)
         self.assertAlmostEqual(pwcheck.SEVENZIP_PER_GPU, 94_744, delta=1)
 
-    def test_strongest_column_first(self):
+    def test_weakest_column_first(self):
         self.assertEqual([label for label, _ in pwcheck.HASHES],
-                         ["bcrypt 10", "Bitwarden", "7-Zip AES", "BIP39 pass", "MD5"])
+                         ["MD5", "BIP39 pass", "7-Zip AES", "Bitwarden", "bcrypt 10"])
 
     def test_rating_follows_the_table(self):
         for bits, expected in ((25, "very weak"), (40, "weak"), (52, "fair"), (70, "strong"), (90, "very strong")):

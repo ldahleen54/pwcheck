@@ -42,14 +42,14 @@ SEVENZIP_PER_GPU = 3_031.8e3 * 2**14 / 2**19      # -m 11600 "Speed: 3031.8 kH/s
 # Unsalted MD5, one pass: the fastest common hash, so the worst case for a leaked site database
 MD5_PER_GPU = 220.6e9                             # -m 0 "Speed: 220.6 GH/s"
 
-# (column label, guesses per second per GPU), slowest hash first: the strongest column is on the left.
+# (column label, guesses per second per GPU), fastest hash first: the worst case is on the left.
 HASHES = sorted([
     ("Bitwarden", BITWARDEN_PER_GPU),      # master password, default 600k PBKDF2
     ("BIP39 pass", BIP39_PER_GPU),         # Bitcoin passphrase, seed known
     ("7-Zip AES", SEVENZIP_PER_GPU),       # encrypted .7z archive
     ("bcrypt 10", BCRYPT_10_PER_GPU),      # the most common hash in breaches
     ("MD5", MD5_PER_GPU),                  # fastest: worst case
-], key=lambda column: column[1])
+], key=lambda column: column[1], reverse=True)
 # (row label, number of RTX 5090s), counted as perfectly linear. A real 8x 4090 rig reached 91% of
 # that on MD5 (1198 GH/s against 8 x 164.1 = 1313), so this slightly favours the attacker.
 ATTACKERS = [
@@ -141,7 +141,7 @@ def crack_seconds(guesses, guesses_per_sec_per_gpu, gpus):
 def rating(guesses):
     """Read off the table. zxcvbn has a score of its own, but it is made for logins
     on a website that limits guesses: it calls 28 million guesses "fair", and one GPU needs under an hour."""
-    slowest, fastest = HASHES[0][1], HASHES[-1][1]
+    fastest, slowest = HASHES[0][1], HASHES[-1][1]
     if crack_seconds(guesses, slowest, 1) < DAY:
         return "very weak"
     if crack_seconds(guesses, slowest, 100) < YEAR:
