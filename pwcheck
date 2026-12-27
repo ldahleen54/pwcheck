@@ -46,7 +46,7 @@ MD5_PER_GPU = 220.6e9                             # -m 0 "Speed: 220.6 GH/s"
 HASHES = sorted([
     ("Bitwarden", BITWARDEN_PER_GPU),      # master password, default 600k PBKDF2
     ("BIP39 pass", BIP39_PER_GPU),         # Bitcoin passphrase, seed known
-    ("7-Zip AES", SEVENZIP_PER_GPU),       # encrypted .7z archive
+    ("AES-256", SEVENZIP_PER_GPU),       # encrypted .7z archive
     ("bcrypt 10", BCRYPT_10_PER_GPU),      # the most common hash in breaches
     ("MD5", MD5_PER_GPU),                  # fastest: worst case
 ], key=lambda column: column[1], reverse=True)
