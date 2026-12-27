@@ -11,9 +11,10 @@ reaches the shell history and nothing is written to disk.
 import argparse
 import hashlib
 import math
-import re
 import sys
 import urllib.request
+from collections import deque
+from pathlib import Path
 
 try:
     from zxcvbn import zxcvbn
@@ -59,6 +60,45 @@ ATTACKERS = [
 USD_PER_GPU_HOUR = 0.70  # about the median RTX 5090 rental price in December 2026
 DAY, YEAR = 86_400, 31_557_600
 ZXCVBN_MAX = 72  # zxcvbn 4.5 raises an error for longer passwords
+
+
+EFF_LIST = Path(__file__).resolve().with_name("eff_large_wordlist.txt")
+
+
+def eff_word_count(password):
+    """Recognize three or more EFF words with a common separator and one optional digit."""
+    try:
+        with EFF_LIST.open(encoding="utf-8") as source:
+            words = {line.split()[1] for line in source}
+    except (OSError, IndexError, UnicodeError):
+        sys.exit(f"pwcheck: cannot read {EFF_LIST}. Install the EFF list beside pwcheck.")
+    if len(words) != 7776:
+        sys.exit(f"pwcheck: expected 7,776 distinct words in {EFF_LIST}")
+
+    # A separator can itself occur in a word (e.g. the hyphen in "drop-down").
+    # Track possible word boundaries, keeping the shortest valid reading.
+    phrase = password.lower()
+    longest = max(map(len, words))
+    pending = deque([(0, None, False, 0)])
+    seen = set()
+    while pending:
+        start, separator, used_digit, count = pending.popleft()
+        for end in range(start + 1, min(start + longest, len(phrase)) + 1):
+            if phrase[start:end] not in words:
+                continue
+            stops = [end]
+            if not used_digit and end < len(phrase) and phrase[end] in "0123456789":
+                stops.append(end + 1)
+            for stop in stops:
+                if stop == len(phrase):
+                    if count >= 2:
+                        return count + 1
+                elif separator is None or phrase[stop] == separator:
+                    state = (stop + 1, phrase[stop], used_digit or stop != end)
+                    if state not in seen:
+                        seen.add(state)
+                        pending.append((*state, count + 1))
+    return 0
 
 
 def crack_seconds(guesses, guesses_per_sec_per_gpu, gpus):
@@ -148,11 +188,16 @@ def main():
 
     r = zxcvbn(password[:ZXCVBN_MAX])
     guesses = float(r["guesses"])
+    count = eff_word_count(password)
+    if count:
+        guesses = min(guesses, 7776 ** count)
     verdict, reason = rating(guesses)
     print(f"\nRating: {verdict} ({reason})")
     print(f"Estimated guesses: {words(guesses)}")
+    if count:
+        print(f"  Using the lower of zxcvbn and 7,776^{count} ({count} EFF words) for rating, time and cost.")
     if len(password) > ZXCVBN_MAX:
-        print(f"  Counted on the first {ZXCVBN_MAX} of {len(password)} characters, the most zxcvbn accepts")
+        print(f"  zxcvbn counted the first {ZXCVBN_MAX} of {len(password)} characters, the most zxcvbn accepts")
 
     # Bits of security: log2 of the guesses, plus what the slow hash adds, measured in MD5 passes
     # (the fastest hash, so it adds 0).
@@ -175,14 +220,7 @@ def main():
                + 100 * any(not c.isascii() for c in password))
     random_bits = len(password) * math.log2(max(charset, 2))
     patterns = [m["pattern"] for m in r["sequence"]]
-    parts = [p for p in re.split(r"[\s\-_.,+]+", password) if p]
-    if len(parts) >= 3 and all(p.isalnum() and any(c.isalpha() for c in p) for p in parts):
-        # A passphrase: its strength is the number of words, not letters. Bitwarden's passphrase
-        # generator and diceware draw from the 7,776-word EFF list: log2(7776) = 12.9 bits per word.
-        # An attacker who knows the list guesses whole words, and zxcvbn doesn't know that list.
-        print(f"\nAs a generated passphrase ({len(parts)} words from the 7,776-word list): "
-              f"{len(parts) * math.log2(7776):.0f} bits in the MD5 column. Go by the lower figure")
-    elif all(p == "bruteforce" for p in patterns) and random_bits > bits + 4:
+    if not count and all(p == "bruteforce" for p in patterns) and random_bits > bits + 4:
         # No word, date, keyboard row or repeat found: it looks random, so the character count applies.
         print(f"\nIf it was randomly generated (e.g. Bitwarden's generator): {random_bits:.0f} bits in the"
               f" MD5 column ({len(password)} characters from a set of {charset})."

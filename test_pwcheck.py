@@ -86,14 +86,48 @@ class Program(unittest.TestCase):
         self.assertIn("If it was randomly generated", out)
         self.assertIn("79 bits in the MD5 column (12 characters from a set of 95)", out)
 
-    def test_passphrase_is_counted_in_words(self):
-        self.assertIn("As a generated passphrase (4 words from the 7,776-word list): 52 bits",
-                      run("correct-horse-battery-staple"))
+    def test_four_words_limit_rating_time_and_cost(self):
+        out = run("abacus-marigold-cactus-lantern")
+        for expected in ("Rating: fair", "3.7 quadrillion", "7,776^4", "MD5 (52 bits)",
+                         "4.6 hours", "$3.2"):
+            self.assertIn(expected, out)
+
+    def test_six_words_with_generator_options(self):
+        out = run("Abacus!Marigold!Cactus8!Lantern!Violet!Tulip")
+        self.assertIn("7,776^6", out)
+        self.assertIn("MD5 (78 bits)", out)
+
+    def test_hyphens_inside_words(self):
+        for word in ("drop-down", "felt-tip", "t-shirt", "yo-yo"):
+            self.assertEqual(pwcheck.eff_word_count(f"oak-{word}-zebra"), 3)
+
+    def test_separator_and_digit(self):
+        for sep in (" ", "_", "!", "7", "a"):
+            self.assertEqual(pwcheck.eff_word_count(sep.join(["Oak7", "Tulip", "Banana"])), 3)
+
+    def test_unmatched_passwords_keep_zxcvbn(self):
+        for password in ("abacus-marigold-zzqqxx-lantern", "q7@Az!k", "oak-oak",
+                         "oak7-zebra8-abacus", "abacus-oak!zebra"):
+            out = run(password)
+            self.assertNotIn("EFF words", out)
+            guesses = float(pwcheck.zxcvbn(password)["guesses"])
+            self.assertIn("Estimated guesses: " + pwcheck.words(guesses), out)
+
+    def test_lower_zxcvbn_estimate_wins(self):
+        out = run("oak-oak-oak")
+        self.assertIn("3 EFF words", out)
+        self.assertIn("Rating: very weak", out)
+
+    def test_full_phrase_checked_past_zxcvbn_limit(self):
+        prefix = "abdominal-brilliant-albatross-sprinkler-overthrow-unshackle-eastcoast-resistant-"
+        self.assertGreater(len(prefix), 72)
+        self.assertIn("9 EFF words", run(prefix + "oak"))
+        self.assertNotIn("EFF words", run(prefix + "zzqqxx"))
 
     def test_longer_than_zxcvbn_accepts(self):
         out = run("k9#Tq2vLp8zR" * 7)
-        self.assertIn("Counted on the first 72 of 84 characters", out)
-        self.assertNotIn("Counted on the first", run("k9#Tq2vLp8zR" * 6))
+        self.assertIn("zxcvbn counted the first 72 of 84 characters", out)
+        self.assertNotIn("zxcvbn counted the first", run("k9#Tq2vLp8zR" * 6))
 
     def test_empty_password(self):
         with self.assertRaisesRegex(SystemExit, "empty password"):
