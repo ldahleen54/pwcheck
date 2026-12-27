@@ -83,7 +83,7 @@ class Program(unittest.TestCase):
 
     def test_random_password(self):
         out = run("k9#Tq2vLp8zR")
-        self.assertIn("Time to crack if randomly generated: strong", out)
+        self.assertIn("Rating: strong\n\nTime to crack if randomly generated:", out)
         self.assertIn("MD5 (79 bits)", out)
         self.assertNotIn("Password has", out)
 
@@ -101,6 +101,9 @@ class Program(unittest.TestCase):
             self.assertIn("Password has ", run(password))
             self.assertNotIn("randomly", run(password))
 
+    def test_rating_and_note_stand_above_the_table(self):
+        self.assertIn("Rating: very weak\nPassword has common words\n\nTime to crack:\n", run("Summer2024!"))
+
     def test_always_one_table(self):
         for password in ("k9#Tq2vLp8zR", "Summer2024!", "correct-horse-battery-staple", "1998-07-23"):
             self.assertEqual(run(password).count("Time to crack"), 1)
@@ -109,11 +112,11 @@ class Program(unittest.TestCase):
         import random
         rng = random.Random(1)
         password = "".join(chr(rng.randrange(33, 127)) for _ in range(72))
-        self.assertIn("if randomly generated: very strong", run(password))
+        self.assertIn("Rating: very strong\n\nTime to crack if randomly generated:", run(password))
 
     def test_four_words_limit_rating_time_and_cost(self):
         out = run("abacus-marigold-cactus-lantern")
-        for expected in ("Time to crack: fair", "Password has common words", "MD5 (52 bits)",
+        for expected in ("Rating: fair", "Password has common words", "MD5 (52 bits)",
                          "4.6 hours", "$3.2"):
             self.assertIn(expected, out)
 
@@ -146,7 +149,7 @@ class Program(unittest.TestCase):
 
     def test_lower_zxcvbn_estimate_wins(self):
         out = run("oak-oak-oak")
-        self.assertIn("Time to crack: very weak", out)
+        self.assertIn("Rating: very weak", out)
 
     def test_full_phrase_checked_past_zxcvbn_limit(self):
         prefix = "abdominal-brilliant-albatross-sprinkler-overthrow-unshackle-eastcoast-resistant-"

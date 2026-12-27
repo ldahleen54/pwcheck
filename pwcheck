@@ -184,7 +184,7 @@ def print_table(guesses, condition=""):
     # (the fastest hash, so it adds 0).
     bits = math.log2(max(guesses, 1))
     headers = [f"{label} ({bits + math.log2(MD5_PER_GPU / per_gpu):.0f} bits)" for label, per_gpu in HASHES]
-    print(f"\nTime to crack{condition}: {rating(guesses)}")
+    print(f"\nTime to crack{condition}:")
     print(f"  {'':<20}" + "".join(f"{h:>22}" for h in headers))
     for attacker_label, gpus in ATTACKERS:
         cells = [human_time(crack_seconds(guesses, per_gpu, gpus)) for _, per_gpu in HASHES]
@@ -243,11 +243,12 @@ def main():
                    + 100 * any(not c.isascii() for c in password))
         guesses = float(min(charset ** len(password), 10 ** 300))  # a float ends at 10^308
 
-    print_table(guesses, " if randomly generated" if looks_random else "")
+    print(f"\nRating: {rating(guesses)}")
     if not looks_random:
-        print("\nPassword has common words" if count or in_words > 2 else "\nPassword has a common pattern")
+        print("Password has common words" if count or in_words > 2 else "Password has a common pattern")
         if len(password) > ZXCVBN_MAX and not by_words:
             print(f"Counted on the first {ZXCVBN_MAX} of {len(password)} characters")
+    print_table(guesses, " if randomly generated" if looks_random else "")
 
     if args.pwned:
         try:

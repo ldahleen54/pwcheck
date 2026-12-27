@@ -9,15 +9,16 @@ Most strength meters call a password "strong" without saying against what. `pwch
 For the password `Summer2024!`:
 
 ```
-Time to crack: very weak
+Rating: very weak
+Password has common words
+
+Time to crack:
                          bcrypt 10 (49 bits)   Bitwarden (48 bits)   7-Zip AES (46 bits)  BIP39 pass (41 bits)         MD5 (25 bits)
   1 GPU (gaming PC)                   48 min                24 min               4.9 min                13 sec               instant
   8-GPU rig                          6.0 min               2.9 min                36 sec                 2 sec               instant
   100 rented GPUs                     29 sec                14 sec                 3 sec               instant               instant
   10,000 GPUs (state)                instant               instant               instant               instant               instant
   Rental cost                           < $1                  < $1                  < $1                  < $1                  < $1
-
-Password has common words
 ```
 
 ## Install
@@ -57,7 +58,7 @@ A password found in breach data is unsafe at any strength, because crackers try 
 
 ## The rating
 
-It stands after "Time to crack" and is read off the table below it:
+It is read off the table, so the two always agree:
 
 | Rating | Meaning |
 |---|---|
