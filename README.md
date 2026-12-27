@@ -35,9 +35,11 @@ pip install zxcvbn
 sudo pacman -S python-zxcvbn
 ```
 
-Then put the script on your `PATH`:
+Keep the bundled word list beside the script. To put both in `~/.local/bin`, run these commands from the checkout.
 
 ```bash
+install -d ~/.local/bin
+install -m 644 eff_large_wordlist.txt ~/.local/bin/eff_large_wordlist.txt
 install -m 755 pwcheck ~/.local/bin/pwcheck
 ```
 
@@ -94,11 +96,16 @@ You can't see how a site stores passwords, so go by the MD5 column for sites. In
 - **Rental cost:** $0.70 per GPU-hour, about the [median price of a rented RTX 5090](https://getdeploying.com/gpus/nvidia-rtx-5090) in December 2026. More GPUs finish sooner but cost the same in total.
 - **Guesses:** [zxcvbn](https://github.com/dropbox/zxcvbn), through its [Python port](https://github.com/dwolfhub/zxcvbn-python). It looks for words, names, dates and keyboard patterns the way crackers do.
 
+## Generated passphrases
+
+For three or more words from [EFF’s Long Wordlist](https://www.eff.org/dice), `pwcheck` uses the lower of zxcvbn’s estimate and 7,776 raised to the word count. The rating, bits, times and rental costs all use that figure. Four random words give at most 52 bits in the MD5 column, six give at most 78. A predictable phrase can score much lower.
+
+Use the same single character between words. The check ignores capitalization and allows one digit at the end of any one word. These options add no extra bits to the word estimate. A word like `drop-down` counts once even when the separator is a hyphen. If the full phrase doesn't match, only zxcvbn determines the rating.
+
 ## Limits
 
 - **Random passwords score too low.** zxcvbn counts about 10 options for each character it doesn't recognize, although a random printable one has 95. `pwcheck` prints a second figure for passwords that look random. It only holds if a generator made the password.
-- **Generated passphrases score too high.** zxcvbn doesn't know the 7,776-word list that generators use. `pwcheck` prints a figure per word as well. Go by the lower one.
-- **zxcvbn accepts 72 characters.** For longer passwords the guesses are counted on the first 72, and `pwcheck` says so.
+- **zxcvbn accepts 72 characters.** For longer passwords zxcvbn sees the first 72 characters. The EFF check still reads the entire phrase.
 - **To state the obvious:** plaintext storage, phishing and malware skip the hash. No length helps there. A different password for every site limits the damage to one account.
 
 ## Tests
@@ -111,4 +118,6 @@ They need `zxcvbn` and no network.
 
 ## License
 
-[MIT](LICENSE)
+The code uses the [MIT license](LICENSE).
+
+`eff_large_wordlist.txt` is an unmodified copy of the Electronic Frontier Foundation’s [Long Wordlist](https://www.eff.org/files/2016/07/18/eff_large_wordlist.txt), distributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) per [EFF’s copyright policy](https://www.eff.org/copyright).
