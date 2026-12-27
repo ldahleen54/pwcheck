@@ -52,7 +52,7 @@ class Math(unittest.TestCase):
 
     def test_rating_follows_the_table(self):
         for bits, expected in ((25, "very weak"), (40, "weak"), (52, "fair"), (70, "strong"), (90, "very strong")):
-            self.assertEqual(pwcheck.rating(2**bits)[0], expected, bits)
+            self.assertEqual(pwcheck.rating(2**bits), expected, bits)
 
     def test_time_and_cost(self):
         self.assertEqual(pwcheck.crack_seconds(1000, 10, 5), 20)
@@ -82,31 +82,26 @@ class Program(unittest.TestCase):
         self.assertNotIn("Summer2024!", run("Summer2024!"))
 
     def test_random_password_gets_two_tables(self):
-        out = run("k9#Tq2vLp8zR")
-        made_up, generated = out.split("=== 2. A password generator made it ===")
-        self.assertIn("=== 1. A person made it up ===", made_up)
+        made_up, generated = run("k9#Tq2vLp8zR").split("Time to crack if a password generator made it: strong")
+        self.assertIn("Time to crack if a person made it up: weak", made_up)
         self.assertIn("MD5 (40 bits)", made_up)
-        self.assertIn("12 characters, 95 choices for each one", generated)
         self.assertIn("MD5 (79 bits)", generated)
-        for part in (made_up, generated):
-            self.assertEqual(part.count("Rating: "), 1)
-            self.assertEqual(part.count("Time to crack:"), 1)
 
     def test_other_passwords_get_one_table(self):
         for password in ("Summer2024!", "correct-horse-battery-staple"):
             out = run(password)
             self.assertEqual(out.count("Time to crack:"), 1)
-            self.assertNotIn("===", out)
+            self.assertNotIn("made it", out)
 
     def test_very_long_random_password(self):
         import random
         rng = random.Random(1)
         password = "".join(chr(rng.randrange(33, 127)) for _ in range(400))
-        self.assertEqual(run(password).count("Time to crack:"), 2)
+        self.assertEqual(run(password).count("Time to crack if"), 2)
 
     def test_four_words_limit_rating_time_and_cost(self):
         out = run("abacus-marigold-cactus-lantern")
-        for expected in ("Rating: fair", "3.7 quadrillion", "Counted as 4 words", "MD5 (52 bits)",
+        for expected in ("Time to crack: fair", "Counted as 4 words", "MD5 (52 bits)",
                          "4.6 hours", "$3.2"):
             self.assertIn(expected, out)
 
@@ -137,13 +132,13 @@ class Program(unittest.TestCase):
         for password in ("q7@Az!k", "oak-oak", "hufxyz-kipwob-gubda3", "aB3-xY9-qQ2-Lm8", "Summer2024!"):
             out = run(password)
             self.assertNotIn("Counted as ", out)
-            guesses = float(pwcheck.zxcvbn(password)["guesses"])
-            self.assertIn("Estimated guesses: " + pwcheck.words(guesses), out)
+            bits = pwcheck.math.log2(float(pwcheck.zxcvbn(password)["guesses"]))
+            self.assertIn(f"MD5 ({bits:.0f} bits)", out)
 
     def test_lower_zxcvbn_estimate_wins(self):
         out = run("oak-oak-oak")
         self.assertNotIn("Counted as ", out)
-        self.assertIn("Rating: very weak", out)
+        self.assertIn("Time to crack: very weak", out)
 
     def test_full_phrase_checked_past_zxcvbn_limit(self):
         prefix = "abdominal-brilliant-albatross-sprinkler-overthrow-unshackle-eastcoast-resistant-"
@@ -152,8 +147,8 @@ class Program(unittest.TestCase):
 
     def test_longer_than_zxcvbn_accepts(self):
         out = run("k9#Tq2vLp8zR" * 7)
-        self.assertIn("zxcvbn counted the first 72 of 84 characters", out)
-        self.assertNotIn("zxcvbn counted the first", run("k9#Tq2vLp8zR" * 6))
+        self.assertIn("Counted on the first 72 of 84 characters", out)
+        self.assertNotIn("Counted on the first", run("k9#Tq2vLp8zR" * 6))
 
     def test_empty_password(self):
         with self.assertRaisesRegex(SystemExit, "empty password"):

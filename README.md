@@ -9,10 +9,7 @@ Most strength meters call a password "strong" without saying against what. `pwch
 For the password `Summer2024!`:
 
 ```
-Rating: very weak (1 GPU cracks every column within a day)
-Estimated guesses: 28 million
-
-Time to crack:
+Time to crack: very weak
                          bcrypt 10 (49 bits)   Bitwarden (48 bits)   7-Zip AES (46 bits)  BIP39 pass (41 bits)         MD5 (25 bits)
   1 GPU (gaming PC)                   48 min                24 min               4.9 min                13 sec               instant
   8-GPU rig                          6.0 min               2.9 min                36 sec                 2 sec               instant
@@ -62,7 +59,7 @@ A password found in breach data is unsafe at any strength, because crackers try 
 
 ## The rating
 
-It is read off the table, so the two always agree:
+It stands after "Time to crack" and is read off the table below it:
 
 | Rating | Meaning |
 |---|---|
@@ -104,7 +101,7 @@ Use the same single character between words. The check ignores capitalization an
 
 ## Limits
 
-- **Random passwords get two tables.** Nothing in a password shows who made it. If `pwcheck` finds no word, name, date or keyboard pattern, table 1 assumes that a person made it up and counts about 10 likely choices per character. Table 2 assumes that a password generator made it and counts every possible character, 95 for a mix of letters, digits and symbols.
+- **Random passwords get two tables.** Nothing in a password shows who made it. If `pwcheck` finds no word, name, date or keyboard pattern, the first table assumes that a person made it up and counts about 10 likely choices per character. The second assumes that a password generator made it and counts every possible character, 95 for a mix of letters, digits and symbols.
 - **zxcvbn accepts 72 characters.** For longer passwords zxcvbn sees the first 72 characters. The EFF check still reads the entire phrase.
 - **To state the obvious:** plaintext storage, phishing and malware skip the hash. No length helps there. A different password for every site limits the damage to one account.
 

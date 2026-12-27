@@ -130,18 +130,18 @@ def crack_seconds(guesses, guesses_per_sec_per_gpu, gpus):
 
 
 def rating(guesses):
-    """(rating, reason), read off the table. zxcvbn has a score of its own, but it is made for logins
+    """Read off the table. zxcvbn has a score of its own, but it is made for logins
     on a website that limits guesses: it calls 28 million guesses "fair", and one GPU needs under an hour."""
     slowest, fastest = HASHES[0][1], HASHES[-1][1]
     if crack_seconds(guesses, slowest, 1) < DAY:
-        return "very weak", "1 GPU cracks every column within a day"
+        return "very weak"
     if crack_seconds(guesses, slowest, 100) < YEAR:
-        return "weak", "100 GPUs crack every column within a year"
+        return "weak"
     if crack_seconds(guesses, slowest, 10_000) < 100 * YEAR:
-        return "fair", "10,000 GPUs crack every column within 100 years"
+        return "fair"
     if crack_seconds(guesses, fastest, 10_000) < 100 * YEAR:
-        return "strong", f"{HASHES[0][0]} holds 100 years against 10,000 GPUs, {HASHES[-1][0]} doesn't"
-    return "very strong", "every column holds 100 years against 10,000 GPUs"
+        return "strong"
+    return "very strong"
 
 
 def rental_usd(guesses, guesses_per_sec_per_gpu):
@@ -179,17 +179,12 @@ def human_usd(usd):
     return "< $1" if usd < 1 else f"${words(usd)}"
 
 
-def print_result(guesses):
-    """The rating, the number of guesses and the table for one way of guessing the password."""
-    verdict, reason = rating(guesses)
-    print(f"\nRating: {verdict} ({reason})")
-    print(f"Estimated guesses: {words(guesses)}")
-
+def print_table(guesses, made_by=""):
     # Bits of security: log2 of the guesses, plus what the slow hash adds, measured in MD5 passes
     # (the fastest hash, so it adds 0).
     bits = math.log2(max(guesses, 1))
     headers = [f"{label} ({bits + math.log2(MD5_PER_GPU / per_gpu):.0f} bits)" for label, per_gpu in HASHES]
-    print("\nTime to crack:")
+    print(f"\nTime to crack{made_by}: {rating(guesses)}")
     print(f"  {'':<20}" + "".join(f"{h:>22}" for h in headers))
     for attacker_label, gpus in ATTACKERS:
         cells = [human_time(crack_seconds(guesses, per_gpu, gpus)) for _, per_gpu in HASHES]
@@ -247,23 +242,19 @@ def main():
     looks_random = not count and all(m["pattern"] == "bruteforce" for m in r["sequence"])
     two_tables = looks_random and random_guesses > 16 * guesses
 
+    print_table(guesses, " if a person made it up" if two_tables else "")
     if two_tables:
-        print("\nThis password looks random. Use the table that fits how it was made.")
-        print("\n=== 1. A person made it up ===")
-        print("People pick predictable characters, so this counts about 10 likely choices for each one.")
-    print_result(guesses)
+        print_table(random_guesses, " if a password generator made it")
     if by_words:
-        print(f"\nCounted as {count} words, each one picked from a list of 7,776.")
+        print(f"\nCounted as {count} words")
     if len(password) > ZXCVBN_MAX:
-        print(f"\nzxcvbn counted the first {ZXCVBN_MAX} of {len(password)} characters, the most it accepts")
-    if two_tables:
-        print("\n=== 2. A password generator made it ===")
-        print(f"The attacker has to try every combination: {len(password)} characters, "
-              f"{charset} choices for each one.")
-        print_result(random_guesses)
+        first = "First table counted" if two_tables else "Counted"
+        print(f"\n{first} on the first {ZXCVBN_MAX} of {len(password)} characters")
     fb = r["feedback"]
     if fb.get("warning"):
         print(f"\nWarning: {fb['warning']}")
+    elif fb.get("suggestions"):
+        print()
     for s in fb.get("suggestions", []):
         print(f"Tip: {s}")
 
