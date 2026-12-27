@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Offline password strength check against realistic GPU cracking setups.
+
+zxcvbn (the estimator Bitwarden uses) estimates how many guesses a smart attacker
+needs. We assume the worst case: the attacker already has the password hash, so
+there's no rate limiting, and only the hash algorithm and the hardware matter.
+
+The password is typed at a prompt. It is visible while you type, but it never
+reaches the shell history and nothing is written to disk.
+"""
+import argparse
+import hashlib
+import math
+import re
+import sys
+import urllib.request
+
+try:
+    from zxcvbn import zxcvbn
+except ImportError:
+    sys.exit("pwcheck: missing zxcvbn. Install it with: pip install zxcvbn (Arch: pacman -S python-zxcvbn)")
+
+# Guesses per second for ONE NVIDIA RTX 5090, stock clocks, hashcat v6.2.6-851:
+# https://gist.github.com/Chick3nman/09bac0775e6393468c2925c1e1363d5c
+# Reproduce on any GPU with: hashcat -b -m <mode>
+# Bitwarden's default master-password hashing: master key = PBKDF2-HMAC-SHA256
+# (password, salt = email, 600,000 iterations), then the login hash = one more
+# PBKDF2 pass over it. hashcat's Bitwarden mode does exactly that pair. A stolen
+# Vaultwarden database's extra server-side hash doesn't slow this down: the
+# encrypted vault key in the same database is checked with the 600,000 alone.
+BITWARDEN_PER_GPU = 117.1e3 * (99_999 + 1) / (600_000 + 1)  # -m 23400 "Speed: 117.1 kH/s" at 99,999 iterations
+# bcrypt is benchmarked at cost 5. Work doubles per +1 cost, so scale to cost 10,
+# the common framework default.
+BCRYPT_10_PER_GPU = 304.8e3 * 2**5 / 2**10        # -m 3200 "Speed: 304.8 kH/s" at cost 5
+# Bitcoin BIP39 passphrase with a known seed: PBKDF2-HMAC-SHA512, 2048 iterations
+# (also Electrum seed extensions). Address derivation cost is ignored (upper bound).
+BIP39_PER_GPU = 4_245.4e3 * 999 / 2048            # -m 12100 "Speed: 4245.4 kH/s" at 999 iterations
+# 7-Zip AES-256 archive password: 2^19 SHA-256 rounds (7-Zip's default, shown as "7zAES:19")
+SEVENZIP_PER_GPU = 3_031.8e3 * 2**14 / 2**19      # -m 11600 "Speed: 3031.8 kH/s" at 2^14 rounds
+# Unsalted MD5, one pass: the fastest common hash, so the worst case for a leaked site database
+MD5_PER_GPU = 220.6e9                             # -m 0 "Speed: 220.6 GH/s"
+
+# (column label, guesses per second per GPU), slowest hash first: the strongest column is on the left.
+HASHES = sorted([
+    ("Bitwarden", BITWARDEN_PER_GPU),      # master password, default 600k PBKDF2
+    ("BIP39 pass", BIP39_PER_GPU),         # Bitcoin passphrase, seed known
+    ("7-Zip AES", SEVENZIP_PER_GPU),       # encrypted .7z archive
+    ("bcrypt 10", BCRYPT_10_PER_GPU),      # the most common hash in breaches
+    ("MD5", MD5_PER_GPU),                  # fastest: worst case
+], key=lambda column: column[1])
+# (row label, number of RTX 5090s), counted as perfectly linear. A real 8x 4090 rig reached 91% of
+# that on MD5 (1198 GH/s against 8 x 164.1 = 1313), so this slightly favours the attacker.
+ATTACKERS = [
+    ("1 GPU (gaming PC)", 1),
+    ("8-GPU rig", 8),
+    ("100 rented GPUs", 100),
+    ("10,000 GPUs (state)", 10_000),
+]
+USD_PER_GPU_HOUR = 0.70  # about the median RTX 5090 rental price in December 2026
+DAY, YEAR = 86_400, 31_557_600
+ZXCVBN_MAX = 72  # zxcvbn 4.5 raises an error for longer passwords
+
+
+def crack_seconds(guesses, guesses_per_sec_per_gpu, gpus):
+    return guesses / (guesses_per_sec_per_gpu * gpus)
+
+
+def rating(guesses):
+    """(rating, reason), read off the table. zxcvbn has a score of its own, but it is made for logins
+    on a website that limits guesses: it calls 28 million guesses "fair", and one GPU needs under an hour."""
+    slowest, fastest = HASHES[0][1], HASHES[-1][1]
+    if crack_seconds(guesses, slowest, 1) < DAY:
+        return "very weak", "1 GPU cracks every column within a day"
+    if crack_seconds(guesses, slowest, 100) < YEAR:
+        return "weak", "100 GPUs crack every column within a year"
+    if crack_seconds(guesses, slowest, 10_000) < 100 * YEAR:
+        return "fair", "10,000 GPUs crack every column within 100 years"
+    if crack_seconds(guesses, fastest, 10_000) < 100 * YEAR:
+        return "strong", f"{HASHES[0][0]} holds 100 years against 10,000 GPUs, {HASHES[-1][0]} doesn't"
+    return "very strong", "every column holds 100 years against 10,000 GPUs"
+
+
+def rental_usd(guesses, guesses_per_sec_per_gpu):
+    # Same total GPU-hours however many GPUs the work is split across
+    gpu_hours = crack_seconds(guesses, guesses_per_sec_per_gpu, 1) / 3600
+    return gpu_hours * USD_PER_GPU_HOUR
+
+
+# Big numbers in words, not 2e+08: "200 million yrs", "$5.2 trillion".
+SCALE_NAMES = ["", "thousand", "million", "billion", "trillion", "quadrillion", "quintillion",
+               "sextillion", "septillion", "octillion", "nonillion", "decillion"]
+
+
+def words(n):
+    if n < 1e6:
+        return f"{n:,.0f}" if n >= 10 else f"{n:.1f}"
+    group = min(int(math.log10(n) // 3), len(SCALE_NAMES) - 1)
+    scaled = n / 10 ** (3 * group)
+    if scaled >= 1000:  # past decillion: no name anyone uses, so count the zeros instead
+        return f"1 with {int(math.log10(n))} zeros"
+    shown = f"{scaled:.0f}" if scaled >= 10 else f"{scaled:.1f}".removesuffix(".0")
+    return f"{shown} {SCALE_NAMES[group]}"
+
+
+def human_time(seconds):
+    if seconds < 1:
+        return "instant"
+    for unit, size in (("yrs", YEAR), ("days", DAY), ("hours", 3_600), ("min", 60)):
+        if seconds >= size:
+            return f"{words(seconds / size)} {unit}"
+    return f"{seconds:.0f} sec"
+
+
+def human_usd(usd):
+    return "< $1" if usd < 1 else f"${words(usd)}"
+
+
+def pwned_count(password):
+    """How often the password appears in breach data. Only the hash prefix is sent."""
+    digest = hashlib.sha1(password.encode()).hexdigest().upper()
+    prefix, suffix = digest[:5], digest[5:]
+    req = urllib.request.Request(
+        f"https://api.pwnedpasswords.com/range/{prefix}",
+        headers={"Add-Padding": "true", "User-Agent": "pwcheck"},
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        for line in resp.read().decode().splitlines():
+            h, _, count = line.partition(":")
+            if h == suffix:
+                return int(count)
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="pwcheck", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--pwned", action="store_true",
+                        help="also check Have I Been Pwned breach data; sends only the first "
+                             "5 hex characters of the SHA-1 hash, never the password")
+    args = parser.parse_args()
+
+    try:
+        password = input("Password: ")
+    except (EOFError, KeyboardInterrupt):
+        sys.exit("\npwcheck: cancelled")
+    if not password:
+        sys.exit("pwcheck: empty password")
+
+    r = zxcvbn(password[:ZXCVBN_MAX])
+    guesses = float(r["guesses"])
+    verdict, reason = rating(guesses)
+    print(f"\nRating: {verdict} ({reason})")
+    print(f"Estimated guesses: {words(guesses)}")
+    if len(password) > ZXCVBN_MAX:
+        print(f"  Counted on the first {ZXCVBN_MAX} of {len(password)} characters, the most zxcvbn accepts")
+
+    # Bits of security: log2 of the guesses, plus what the slow hash adds, measured in MD5 passes
+    # (the fastest hash, so it adds 0).
+    bits = math.log2(max(guesses, 1))
+    headers = [f"{label} ({bits + math.log2(MD5_PER_GPU / per_gpu):.0f} bits)" for label, per_gpu in HASHES]
+    print("\nTime to crack:")
+    print(f"  {'':<20}" + "".join(f"{h:>22}" for h in headers))
+    for attacker_label, gpus in ATTACKERS:
+        cells = [human_time(crack_seconds(guesses, per_gpu, gpus)) for _, per_gpu in HASHES]
+        print(f"  {attacker_label:<20}" + "".join(f"{c:>22}" for c in cells))
+    cells = [human_usd(rental_usd(guesses, per_gpu)) for _, per_gpu in HASHES]
+    print(f"  {'Rental cost':<20}" + "".join(f"{c:>22}" for c in cells))
+
+    # zxcvbn rates unrecognized characters as brute force at only 10 options each, so a truly
+    # random password scores far too low (24 random printable characters: 80 instead of ~157).
+    # If it was generated randomly, the real figure is length x log2(size of the character set).
+    charset = (26 * any(c.islower() for c in password) + 26 * any(c.isupper() for c in password)
+               + 10 * any(c.isdigit() for c in password)
+               + 33 * any(not c.isalnum() and c.isascii() for c in password)
+               + 100 * any(not c.isascii() for c in password))
+    random_bits = len(password) * math.log2(max(charset, 2))
+    patterns = [m["pattern"] for m in r["sequence"]]
+    parts = [p for p in re.split(r"[\s\-_.,+]+", password) if p]
+    if len(parts) >= 3 and all(p.isalnum() and any(c.isalpha() for c in p) for p in parts):
+        # A passphrase: its strength is the number of words, not letters. Bitwarden's passphrase
+        # generator and diceware draw from the 7,776-word EFF list: log2(7776) = 12.9 bits per word.
+        # An attacker who knows the list guesses whole words, and zxcvbn doesn't know that list.
+        print(f"\nAs a generated passphrase ({len(parts)} words from the 7,776-word list): "
+              f"{len(parts) * math.log2(7776):.0f} bits in the MD5 column. Go by the lower figure")
+    elif all(p == "bruteforce" for p in patterns) and random_bits > bits + 4:
+        # No word, date, keyboard row or repeat found: it looks random, so the character count applies.
+        print(f"\nIf it was randomly generated (e.g. Bitwarden's generator): {random_bits:.0f} bits in the"
+              f" MD5 column ({len(password)} characters from a set of {charset})."
+              " A made-up password gets the lower figure")
+    fb = r["feedback"]
+    if fb.get("warning"):
+        print(f"\nWarning: {fb['warning']}")
+    for s in fb.get("suggestions", []):
+        print(f"Tip: {s}")
+
+    if args.pwned:
+        try:
+            n = pwned_count(password)
+            print(f"\nHave I Been Pwned: {f'FOUND, seen {n:,}x in breach data. Do not use it.' if n else 'not found in known breaches'}")
+        except OSError as e:
+            print(f"\nHave I Been Pwned: check failed ({e})")
+
+
+if __name__ == "__main__":
+    main()

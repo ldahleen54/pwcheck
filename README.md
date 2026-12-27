@@ -1,0 +1,114 @@
+# pwcheck
+
+Shows how long a password lasts against real GPU cracking hardware, and what cracking it would cost.
+
+Most strength meters call a password "strong" without saying against what. `pwcheck` assumes the attacker already has the hash and works out the time for 5 kinds of hash and 4 sizes of attacker.
+
+## Example
+
+For the password `Summer2024!`:
+
+```
+Rating: very weak (1 GPU cracks every column within a day)
+Estimated guesses: 28 million
+
+Time to crack:
+                         bcrypt 10 (49 bits)   Bitwarden (48 bits)   7-Zip AES (46 bits)  BIP39 pass (41 bits)         MD5 (25 bits)
+  1 GPU (gaming PC)                   48 min                24 min               4.9 min                13 sec               instant
+  8-GPU rig                          6.0 min               2.9 min                36 sec                 2 sec               instant
+  100 rented GPUs                     29 sec                14 sec                 3 sec               instant               instant
+  10,000 GPUs (state)                instant               instant               instant               instant               instant
+  Rental cost                           < $1                  < $1                  < $1                  < $1                  < $1
+
+Warning: This is similar to a commonly used password.
+Tip: Add another word or two. Uncommon words are better.
+Tip: Capitalization doesn't help very much.
+```
+
+## Install
+
+Needs Python 3.9 or newer and `zxcvbn`:
+
+```bash
+pip install zxcvbn
+# or, on Arch:
+sudo pacman -S python-zxcvbn
+```
+
+Then put the script on your `PATH`:
+
+```bash
+install -m 755 pwcheck ~/.local/bin/pwcheck
+```
+
+## Use
+
+```bash
+pwcheck            # asks for the password, works offline
+pwcheck --pwned    # also looks it up in breach data
+```
+
+## What happens to the password
+
+- It is visible while you type it, on purpose. If you are in public your keyboard can be recorded.
+- It is typed at a prompt, so it doesn't end up in the shell history. `pwcheck` refuses a password given as an argument.
+- Nothing is written to disk.
+- Without `--pwned` there is no network access at all.
+- With `--pwned`, the first 5 hex characters of its SHA-1 hash go to [Have I Been Pwned](https://haveibeenpwned.com/). The server returns every hash that starts with those 5, and the comparison happens on your machine. The answer is padded, so its size doesn't give the prefix away.
+
+A password found in breach data is unsafe at any strength, because crackers try leaked passwords first.
+
+## The rating
+
+It is read off the table, so the two always agree:
+
+| Rating | Meaning |
+|---|---|
+| very weak | 1 GPU cracks every column within a day |
+| weak | 100 GPUs crack every column within a year |
+| fair | 10,000 GPUs crack every column within 100 years |
+| strong | the slowest hash holds 100 years against 10,000 GPUs, MD5 doesn't |
+| very strong | every column holds 100 years against 10,000 GPUs |
+
+## The columns
+
+The slowest hash, which gives a password the most protection, is on the left. The speeds are for one RTX 5090.
+
+| Column | What the attacker has | Guesses per second | One guess costs |
+|---|---|---|---|
+| **bcrypt 10** | A leaked site database that used bcrypt, the most common hash in recent breaches | 9,525 | bcrypt, cost 10 (2^10 = 1,024 key-setup rounds) |
+| **Bitwarden** | A stolen Bitwarden or Vaultwarden database with the default settings | 19,517 | PBKDF2-HMAC-SHA256, 600,000 iterations, salt = account email |
+| **7-Zip AES** | An encrypted `.7z` archive with 7-Zip's default settings | 94,744 | SHA-256 x 524,288 (2^19) to make the AES-256 key |
+| **BIP39 pass** | A Bitcoin seed phrase that is protected by a passphrase. The standard fixes the rounds, so this can't be made slower | 2,070,876 | PBKDF2-HMAC-SHA512, 2,048 iterations, salt = "mnemonic" + passphrase |
+| **MD5** | A leaked site database that used MD5, the fastest common hash | 220,600,000,000 | one unsalted MD5 pass (no slowdown at all) |
+
+The **bits** next to each name are log2 of the guesses, plus what the slow hash adds compared with MD5. One more bit doubles the work.
+
+You can't see how a site stores passwords, so go by the MD5 column for sites. In the Have I Been Pwned catalogue, 99 breached site databases from September 2021 to September 2026 say how passwords were stored. 34 used bcrypt, 29 used MD5 and 16 used plaintext. A few used more than one.
+
+## Where the numbers come from
+
+- **Speeds:** [Chick3nman's hashcat benchmark](https://gist.github.com/Chick3nman/09bac0775e6393468c2925c1e1363d5c) of one RTX 5090 at stock clocks, hashcat v6.2.6-851. Compared with an RTX 4090, it is 66% faster on bcrypt, 27% on Bitwarden and 34% on MD5. `hashcat -b -m <mode>` measures the same thing on your own GPU. The modes are in the source.
+- **Work factors:** every benchmark except MD5 runs with fewer rounds than the real default, so the speeds are scaled to the real number of rounds.
+- **Several GPUs:** counted as perfectly linear, which slightly favours the attacker. A [real rig with 8 RTX 4090s](https://gist.github.com/nilsherzig/6dd0eab9f7190f1230f757f09791119d) reaches about 91% of that on MD5.
+- **Rental cost:** $0.70 per GPU-hour, about the [median price of a rented RTX 5090](https://getdeploying.com/gpus/nvidia-rtx-5090) in December 2026. More GPUs finish sooner but cost the same in total.
+- **Guesses:** [zxcvbn](https://github.com/dropbox/zxcvbn), through its [Python port](https://github.com/dwolfhub/zxcvbn-python). It looks for words, names, dates and keyboard patterns the way crackers do.
+
+## Limits
+
+- **Random passwords score too low.** zxcvbn counts about 10 options for each character it doesn't recognize, although a random printable one has 95. `pwcheck` prints a second figure for passwords that look random. It only holds if a generator made the password.
+- **Generated passphrases score too high.** zxcvbn doesn't know the 7,776-word list that generators use. `pwcheck` prints a figure per word as well. Go by the lower one.
+- **zxcvbn accepts 72 characters.** For longer passwords the guesses are counted on the first 72, and `pwcheck` says so.
+- **To state the obvious:** plaintext storage, phishing and malware skip the hash. No length helps there. A different password for every site limits the damage to one account.
+
+## Tests
+
+```bash
+python3 -m unittest
+```
+
+They need `zxcvbn` and no network.
+
+## License
+
+[MIT](LICENSE)
