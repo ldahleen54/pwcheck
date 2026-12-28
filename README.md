@@ -54,7 +54,34 @@ pwcheck --pwned    # also looks it up in breach data
 - Without `--pwned` there is no network access at all.
 - With `--pwned`, the first 5 hex characters of its SHA-1 hash go to [Have I Been Pwned](https://haveibeenpwned.com/). The server returns every hash that starts with those 5, and the comparison happens on your machine. The answer is padded, so its size doesn't give the prefix away.
 
+```mermaid
+%%{init: {"sequence": {"mirrorActors": false}}}%%
+sequenceDiagram
+    participant P as pwcheck --pwned
+    participant H as Have I Been Pwned
+    Note over P: SHA-1 of the password
+    P->>H: first 5 hex characters
+    H->>P: matching hash endings<br/>with counts, padded
+    Note over P: search for the<br/>rest of the hash
+```
+
 A password found in breach data is unsafe at any strength, because crackers try leaked passwords first.
+
+## Calculation
+
+```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 20}}}%%
+flowchart TD
+    P[Password] -->|3 or more<br/>words| W[Lower of zxcvbn<br/>and count by words]
+    P -->|no word<br/>or pattern| R[Character set<br/>^ length]
+    P -->|anything<br/>else| Z[zxcvbn<br/>estimate]
+    W --> G[Guesses]
+    R --> G
+    Z --> G
+    G -->|÷ hash speed and GPUs| T[Time to crack]
+    T --> A[Rating]
+    T -->|× $0.70 per GPU-hour| C[Rental cost]
+```
 
 ## The rating
 
