@@ -52,7 +52,7 @@ pwcheck --pwned    # also looks it up in breach data
 - It is typed at a prompt, so it doesn't end up in the shell history. `pwcheck` refuses a password given as an argument.
 - Nothing is written to disk.
 - Without `--pwned` there is no network access at all.
-- With `--pwned`, the first 5 hex characters of its SHA-1 hash go to [Have I Been Pwned](https://haveibeenpwned.com/). The server returns every hash that starts with those 5, and the comparison happens on your machine. The answer is padded, so its size doesn't give the prefix away.
+- With `--pwned`, the first 5 hex characters of its SHA-1 hash go to [Have I Been Pwned](https://haveibeenpwned.com/). For every hash that starts with those 5, the server returns the other 35 characters and a count, and the comparison happens on your machine. The answer is padded, so its size doesn't give the prefix away.
 
 ```mermaid
 %%{init: {"sequence": {"mirrorActors": false}}}%%
@@ -123,11 +123,11 @@ You can't see how a site stores passwords, so go by the MD5 column for sites. In
 
 For three or more words from [EFF’s Long Wordlist](https://www.eff.org/dice), `pwcheck` uses the lower of zxcvbn’s estimate and 7,776 raised to the word count. The rating, bits, times and rental costs all use that figure. Four random words give at most 52 bits in the MD5 column, six give at most 78. A predictable phrase can score much lower.
 
-Use the same single character between words. The check ignores capitalization and allows one digit at the end of any one word. These options add no extra bits to the word estimate. A word like `drop-down` counts once even when the separator is a hyphen. A phrase with words that aren't on the list, such as `horse`, is counted the same way if most of its words are real ones. Every other character added to a phrase multiplies the guesses by 10: `gravel-pancake-walnut-trombone` has 52 bits in the MD5 column, and `gravel-pancake-walnut-trombone-7#` has 62.
+Use the same single character between words. The check ignores capitalization and allows one digit at the end of any one word. These options add no extra bits to the word estimate. A word like `drop-down` counts once even when the separator is a hyphen. A phrase with words that aren't on the list, such as `horse`, is counted by its words if most of them are real ones: 7,776 for a word of 4 letters or more, 1,000 for a word of 3, and 10 per letter for a shorter one. Every other character added to a phrase multiplies the guesses by 10: `gravel-pancake-walnut-trombone` has 52 bits in the MD5 column, and `gravel-pancake-walnut-trombone-7#` has 62.
 
 ## Limits
 
-- **"If randomly generated" means every character was picked at random.** `pwcheck` prints it when it finds no word, name, date or keyboard pattern of 4 characters or more, and counts every possible character, 95 for a mix of letters, digits and symbols. A password that a person made up, or a generator with a fixed format such as `hufxyz-kipwob-gubda3`, is weaker than that.
+- **"If randomly generated" means every character was picked at random.** `pwcheck` prints it when the words, names, dates and keyboard patterns it finds have fewer than 4 characters in total, and counts every possible character, 95 for a mix of letters, digits and symbols. A password that a person made up, or a generator with a fixed format such as `hufxyz-kipwob-gubda3`, is weaker than that.
 - **zxcvbn accepts 72 characters.** For longer passwords zxcvbn sees the first 72 characters. The EFF check still reads the entire phrase.
 - **To state the obvious:** plaintext storage, phishing and malware skip the hash. No length helps there. A different password for every site limits the damage to one account.
 

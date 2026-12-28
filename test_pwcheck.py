@@ -7,6 +7,7 @@ import hashlib
 import importlib.util
 import io
 import pathlib
+import re
 import sys
 import unittest
 from importlib.machinery import SourceFileLoader
@@ -90,6 +91,10 @@ class Program(unittest.TestCase):
     def test_short_accidental_word_is_ignored(self):
         self.assertIn("if randomly generated", run("Vq7#the9!KzXw4$R"))
 
+    def test_short_matches_add_up(self):
+        # "OH" and "888" are 5 characters together
+        self.assertNotIn("randomly", run("OH888:OyesR;"))
+
     def test_common_words(self):
         for password in ("Summer2024!", "correct-horse-battery-staple", "dragon", "BlueTiger77"):
             out = run(password)
@@ -149,6 +154,30 @@ class Program(unittest.TestCase):
             out = run(phrase)
             self.assertIn(f"MD5 ({bits} bits)", out, phrase)
             self.assertIn("Password has common words", out)
+
+    def test_one_digit_adds_nothing(self):
+        # Also in a phrase with "horse", which is not on the EFF list
+        words = pwcheck.load_eff_words()
+        for phrase in ("gravel-pancake-walnut", "gravel-horse-walnut", "gravel-horse-of-walnut",
+                       "Gravel Horse Walnut", "gravel7horse7walnut", "gravel-horse!walnut"):
+            expected = pwcheck.phrase_guesses(phrase, words)
+            for end in re.finditer(r"(?<=[a-z])(?![a-z])", phrase):
+                with_digit = phrase[:end.start()] + "7" + phrase[end.start():]
+                self.assertEqual(pwcheck.phrase_guesses(with_digit, words), expected, with_digit)
+        self.assertIn("MD5 (39 bits)", run("gravel7-horse-walnut"))
+
+    def test_only_one_digit_is_free(self):
+        # The hyphens add nothing wherever the digits are
+        words = pwcheck.load_eff_words()
+        for phrase, added in (("gravel7-horse7-walnut", 1), ("gravel7-horse-walnut7", 1), ("gravel42-horse-walnut", 2),
+                              ("gravel-horse-walnut42", 2), ("gravel7-horse-walnut!", 1), ("7gravel-horse-walnut", 1)):
+            self.assertEqual(pwcheck.phrase_guesses(phrase, words), 7776**3 * 10**added, phrase)
+
+    def test_short_words_in_a_phrase_with_words_off_the_list(self):
+        words = pwcheck.load_eff_words()
+        for phrase, guesses in (("gravel-horse-oak-walnut", 7776**3 * 1000), ("gravel-horse-of-walnut", 7776**3 * 100),
+                                ("gravel-pancake-oak-walnut", 7776**4)):
+            self.assertEqual(pwcheck.phrase_guesses(phrase, words), guesses, phrase)
 
     def test_random_blocks_are_no_phrase(self):
         # The first looks like the passwords Apple generates

@@ -107,7 +107,8 @@ def eff_word_count(password, words):
 
 def phrase_guesses(password, words):
     """Guesses for a phrase of three or more words, 0 if it isn't one: 7,776 for each word, 10 for each
-    character added to them. Most of the words have to be real ones, on the EFF list or known to zxcvbn."""
+    character added to them. If eff_word_count doesn't recognize it, a word of 3 letters counts 1,000 and a
+    shorter one 10 per letter, and most of the words have to be real ones, on the EFF list or known to zxcvbn."""
     count = eff_word_count(password, words)
     if count:
         return 7776 ** count
@@ -126,11 +127,17 @@ def phrase_guesses(password, words):
     guesses = 1
     for m in runs:
         guesses *= min(7776, 10 ** len(m[0]))
-    # The same single character between all words adds nothing
-    gaps = {password[a.end():b.start()] for a, b in zip(long_runs, long_runs[1:])}
     added = len(password) - sum(len(m[0]) for m in runs)
-    if len(gaps) == 1 and len(next(iter(gaps))) == 1:
-        added -= len(long_runs) - 1
+    # The same single character between all words adds nothing
+    word_end = r"[^a-z\d]|$"
+    before = {password[m.start() - 1] for m in long_runs[1:]}
+    separator = before.pop() if len(before) == 1 else ""
+    if re.match(r"[\W\d_]", separator):
+        added -= sum(password[m.start() - 1] == separator for m in runs[1:])
+        word_end = rf"[\W_{re.escape(separator)}]|$"
+    # Nor does one digit at the end of one word
+    if re.search(rf"[^\W\d_]\d(?={word_end})", password):
+        added -= 1
     return guesses * 10 ** added
 
 
