@@ -64,7 +64,8 @@ class Math(unittest.TestCase):
 class Formatting(unittest.TestCase):
     def test_words(self):
         for n, expected in ((3.14, "3.1"), (1234, "1,234"), (5.2e12, "5.2 trillion"),
-                            (2e8, "200 million"), (1e6, "1 million"), (1e40, "1 with 40 zeros")):
+                            (2e8, "200 million"), (1e6, "1 million"), (1e40, "10 duodecillion"),
+                            (1e52, "10 sexdecillion"), (1.2e63, "1.2 vigintillion"), (1e70, "1,000+ vigintillion")):
             self.assertEqual(pwcheck.words(n), expected)
 
     def test_human_time(self):

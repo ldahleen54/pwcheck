@@ -211,7 +211,9 @@ def rental_usd(guesses, guesses_per_sec_per_gpu):
 
 # Big numbers in words, not 2e+08: "200 million yrs", "$5.2 trillion".
 SCALE_NAMES = ["", "thousand", "million", "billion", "trillion", "quadrillion", "quintillion",
-               "sextillion", "septillion", "octillion", "nonillion", "decillion"]
+               "sextillion", "septillion", "octillion", "nonillion", "decillion", "undecillion", "duodecillion",
+               "tredecillion", "quattuordecillion", "quindecillion", "sexdecillion", "septendecillion",
+               "octodecillion", "novemdecillion", "vigintillion"]
 
 
 def words(n):
@@ -219,8 +221,8 @@ def words(n):
         return f"{n:,.0f}" if n >= 10 else f"{n:.1f}"
     group = min(int(math.log10(n) // 3), len(SCALE_NAMES) - 1)
     scaled = n / 10 ** (3 * group)
-    if scaled >= 1000:  # past decillion: no name anyone uses, so count the zeros instead
-        return f"1 with {int(math.log10(n))} zeros"
+    if scaled >= 1000:  # 10^66 and up: the size no longer matters
+        return f"1,000+ {SCALE_NAMES[-1]}"
     shown = f"{scaled:.0f}" if scaled >= 10 else f"{scaled:.1f}".removesuffix(".0")
     return f"{shown} {SCALE_NAMES[group]}"
 
@@ -243,13 +245,15 @@ def print_table(guesses, condition=""):
     # (the fastest hash, so it adds 0).
     bits = math.log2(max(guesses, 1))
     headers = [f"{label} ({bits + math.log2(MD5_PER_GPU / per_gpu):.0f} bits)" for label, per_gpu in HASHES]
-    print(f"\nTime to crack{condition}:")
-    print(f"  {'':<20}" + "".join(f"{h:>22}" for h in headers))
+    rows = [("", headers)]
     for attacker_label, gpus in ATTACKERS:
-        cells = [human_time(crack_seconds(guesses, per_gpu, gpus)) for _, per_gpu in HASHES]
-        print(f"  {attacker_label:<20}" + "".join(f"{c:>22}" for c in cells))
-    cells = [human_usd(rental_usd(guesses, per_gpu)) for _, per_gpu in HASHES]
-    print(f"  {'Rental cost':<20}" + "".join(f"{c:>22}" for c in cells))
+        rows.append((attacker_label, [human_time(crack_seconds(guesses, per_gpu, gpus)) for _, per_gpu in HASHES]))
+    rows.append(("Rental cost", [human_usd(rental_usd(guesses, per_gpu)) for _, per_gpu in HASHES]))
+    # Long number names such as "12 quattuordecillion yrs" need wider columns
+    width = max(22, 2 + max(len(cell) for _, cells in rows for cell in cells))
+    print(f"\nTime to crack{condition}:")
+    for label, cells in rows:
+        print(f"  {label:<20}" + "".join(f"{cell:>{width}}" for cell in cells))
 
 
 def pwned_count(password):
