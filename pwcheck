@@ -19,6 +19,7 @@ from pathlib import Path
 
 try:
     from zxcvbn import zxcvbn
+    from zxcvbn.frequency_lists import FREQUENCY_LISTS
 except ImportError:
     sys.exit("pwcheck: missing zxcvbn. Install it with: pip install zxcvbn (Arch: pacman -S python-zxcvbn)")
 
@@ -61,7 +62,10 @@ ATTACKERS = [
 USD_PER_GPU_HOUR = 0.70  # about the median RTX 5090 rental price in December 2026
 DAY, YEAR = 86_400, 31_557_600
 ZXCVBN_MAX = 72  # zxcvbn 4.5 raises an error for longer passwords
-
+# zxcvbn's own lists: common words, names and passwords. "i" and "a" are handled in word_letters.
+COMMON_WORDS = {w for ranked in FREQUENCY_LISTS.values() for w in ranked if len(w) > 1 and w.isalpha()}
+LONGEST_WORD = 15
+SYMBOLS = 33  # printable ASCII characters that are no letter or digit
 
 EFF_LIST = Path(__file__).resolve().with_name("eff_large_wordlist.txt")
 
@@ -105,10 +109,43 @@ def eff_word_count(password, words):
     return 0
 
 
+def word_letters(password, words):
+    """How many letters of the password belong to words. zxcvbn counts "to be or not to be" as nearly random,
+    because for a word of 1 to 3 letters it is cheaper to try every letter."""
+    total = 0
+    for run in re.findall(r"[^\W\d_]+", password):
+        low = run.lower()
+        # The lists lack many short words ("cat", "hat"), so a short one that stands alone needs only a vowel
+        if len(run) < 4 and re.fullmatch(r"[A-Z]?[a-z]*|[A-Z]+", run) and re.search("[aeiouy]", low):
+            total += len(run) if len(run) > 1 or low in "ai" else 0
+            continue
+        # The most letters that words can cover: "tobeornottobe" is all words
+        best = [0]
+        for end in range(1, len(low) + 1):
+            best.append(max([best[-1]] + [best[start] + end - start for start in range(max(0, end - LONGEST_WORD), end)
+                                          if low[start:end] in words or low[start:end] in COMMON_WORDS]))
+        total += best[-1]
+    return total
+
+
+def mostly_words(password, words):
+    """Words fill more than half of the password, or more than 3/4 of its letters if those are at least 5.
+    That is also true of about 1 in 100 random passwords with 8 or 12 characters, and of fewer longer ones."""
+    found = word_letters(password, words)
+    return found * 2 > len(password) or found >= 5 and found * 4 > sum(map(str.isalpha, password)) * 3
+
+
 def phrase_guesses(password, words):
     """Guesses for a phrase of three or more words, 0 if it isn't one: 7,776 for each word, 10 for each
     character added to them. If eff_word_count doesn't recognize it, a word of 3 letters counts 1,000 and a
-    shorter one 10 per letter, and most of the words have to be real ones, on the EFF list or known to zxcvbn."""
+    shorter one 10 per letter, and most of the words have to be real ones, on the EFF list or known to zxcvbn.
+    A phrase that zxcvbn knows better without its separators ("i love you") gets that estimate, times the
+    symbols that can separate the words."""
+    # " - " between all words: one separator, and 2 more characters
+    gaps = re.findall(r"(?<=[^\W_])[\W_]+(?=[^\W_])", password)
+    if len(gaps) > 1 and len(set(gaps)) == 1 and len(gaps[0]) > 1:
+        return phrase_guesses(password.replace(gaps[0], gaps[0][0]), words) * 10 ** (len(gaps[0]) - 1)
+
     count = eff_word_count(password, words)
     if count:
         return 7776 ** count
@@ -123,10 +160,16 @@ def phrase_guesses(password, words):
     runs = list(re.finditer(r"[A-Z]?[a-z]+|[A-Z]+|[^\W\d_]+", password))
     long_runs = [m for m in runs if len(m[0]) > 2]
     if len(long_runs) < 3 or sum(known(m[0]) for m in long_runs) <= len(long_runs) / 2:
-        return 0
+        # Then it has to be a phrase of short words
+        if len(runs) < 3 or not mostly_words(password, words):
+            return 0
+        long_runs = runs
     guesses = 1
     for m in runs:
         guesses *= min(7776, 10 ** len(m[0]))
+    joined = "".join(m[0] for m in runs).lower()
+    if len(joined) <= ZXCVBN_MAX:
+        guesses = min(guesses, int(zxcvbn(joined)["guesses"]) * SYMBOLS)
     added = len(password) - sum(len(m[0]) for m in runs)
     # The same single character between all words adds nothing
     word_end = r"[^a-z\d]|$"
@@ -242,12 +285,14 @@ def main():
 
     r = zxcvbn(password[:ZXCVBN_MAX])
     guesses = float(r["guesses"])
-    phrase = min(phrase_guesses(password, load_eff_words()), 10 ** 300)  # a float ends at 10^308
+    eff_words = load_eff_words()
+    phrase = min(phrase_guesses(password, eff_words), 10 ** 300)  # a float ends at 10^308
+    has_words = phrase > 0 or mostly_words(password, eff_words)
     by_words = 0 < phrase < guesses
     in_words = sum(len(m["token"]) for m in r["sequence"] if m["pattern"] == "dictionary")
     in_patterns = sum(len(m["token"]) for m in r["sequence"] if m["pattern"] not in ("dictionary", "bruteforce"))
     # Random passwords contain a word of 3 letters now and then, so it takes 4 characters to count.
-    looks_random = not phrase and in_words + in_patterns < 4
+    looks_random = not has_words and in_words + in_patterns < 4
     if by_words:
         guesses = float(phrase)
     elif looks_random:
@@ -261,7 +306,7 @@ def main():
 
     print(f"\nRating: {rating(guesses)}")
     if not looks_random:
-        print("Password has common words" if phrase or in_words > 2 else "Password has a common pattern")
+        print("Password has common words" if has_words or in_words > 2 else "Password has a common pattern")
         if len(password) > ZXCVBN_MAX and not by_words:
             print(f"Counted on the first {ZXCVBN_MAX} of {len(password)} characters")
     print_table(guesses, " if randomly generated" if looks_random else "")

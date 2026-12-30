@@ -72,16 +72,18 @@ A password found in breach data is unsafe at any strength, because crackers try 
 ```mermaid
 %%{init: {"flowchart": {"nodeSpacing": 20}}}%%
 flowchart TD
-    P[Password] -->|3 or more<br/>words| W[Lower of zxcvbn<br/>and count by words]
-    P -->|no word<br/>or pattern| R[Character set<br/>^ length]
-    P -->|anything<br/>else| Z[zxcvbn<br/>estimate]
+    P[Password] -->|3 or more<br/>separate words| W["Lower of<br/>zxcvbn estimate and<br/>7,776 × 7,776 × ...<br/>each word"]
+    P -->|has a word, name,<br/>date or pattern| Z[zxcvbn<br/>estimate]
+    P -->|no word<br/>or pattern| R["95 × 95 × 95 × ...<br/>each character"]
     W --> G[Guesses]
-    R --> G
     Z --> G
-    G -->|÷ hash speed and GPUs| T[Time to crack]
-    T --> A[Rating]
-    T -->|× $0.70 per GPU-hour| C[Rental cost]
+    R --> G
+    G --> T["Time to crack<br/>guesses ÷<br/>(hash speed × GPUs)"]
+    T -->|time| A[Rating]
+    T -->|GPU-hours| C["Rental cost<br/>GPU-hours × $0.70"]
 ```
+
+The time is for trying every guess. A random password falls after half of that on average.
 
 ## The rating
 
@@ -123,11 +125,18 @@ You can't see how a site stores passwords, so go by the MD5 column for sites. In
 
 For three or more words from [EFF’s Long Wordlist](https://www.eff.org/dice), `pwcheck` uses the lower of zxcvbn’s estimate and 7,776 raised to the word count. The rating, bits, times and rental costs all use that figure. Four random words give at most 52 bits in the MD5 column, six give at most 78. A predictable phrase can score much lower.
 
-Use the same single character between words. The check ignores capitalization and allows one digit at the end of any one word. These options add no extra bits to the word estimate. A word like `drop-down` counts once even when the separator is a hyphen. A phrase with words that aren't on the list, such as `horse`, is counted by its words if most of them are real ones: 7,776 for a word of 4 letters or more, 1,000 for a word of 3, and 10 per letter for a shorter one. Every other character added to a phrase multiplies the guesses by 10: `gravel-pancake-walnut-trombone` has 52 bits in the MD5 column, and `gravel-pancake-walnut-trombone-7#` has 62.
+Use the same single character between words. The check ignores capitalization and allows one digit at the end of any one word. These options add no extra bits to the word estimate. A word like `drop-down` counts once even when the separator is a hyphen. A phrase with words that aren't on the list, such as `horse`, is counted by its words if most of them are real ones: 7,776 for a word of 4 letters or more, 1,000 for a word of 3, and 10 per letter for a shorter one. Words of 1 to 3 letters count as words too, so `to be or not to be` is a phrase. Every other character added to a phrase multiplies the guesses by 10: `gravel-pancake-walnut-trombone` has 52 bits in the MD5 column, and `gravel-pancake-walnut-trombone-7#` has 62.
+
+zxcvbn knows some phrases better without their spaces. For a phrase with words that aren't on the EFF list, `pwcheck` also takes zxcvbn's estimate of the words run together, times the 33 symbols that can stand between them, if that is lower. `i love you so much` has 32 bits in the MD5 column, and `iloveyousomuch` has 27.
+
+The words have to be separated, by a character or by capitals: `GravelPancakeWalnut` is counted by its words, `gravelpancakewalnut` gets zxcvbn's estimate.
 
 ## Limits
 
-- **"If randomly generated" means every character was picked at random.** `pwcheck` prints it when the words, names, dates and keyboard patterns it finds have fewer than 4 characters in total, and counts every possible character, 95 for a mix of letters, digits and symbols. A password that a person made up, or a generator with a fixed format such as `hufxyz-kipwob-gubda3`, is weaker than that.
+- **"If randomly generated" means every character was picked at random.** `pwcheck` prints it when the words, names, dates and keyboard patterns that zxcvbn finds have fewer than 4 characters in total, and the password isn't made mostly of words. It then counts every possible character, 95 for a mix of letters, digits and symbols. A password that a person made up, or a generator with a fixed format such as `hufxyz-kipwob-gubda3`, is weaker than that.
+- **Mostly words** means that they fill more than half of the password, or more than 3/4 of its letters if they have at least 5. A word of 2 or 3 letters that stands alone needs only a vowel to count. By chance this is also true of about 1 in 100 random passwords with 8 or 12 characters, which then get a rating that is too low.
+- **Famous phrases are rated too high** when zxcvbn doesn't know them. It sees the words of `to be or not to be that is the question`, not the quote, and the rating is "strong". An attacker with a list of quotes finds it at once.
+- **Short words run together can look random.** zxcvbn's lists lack words such as `hat` and `bat`, so `hatpigbat` counts as 9 random letters.
 - **zxcvbn accepts 72 characters.** For longer passwords zxcvbn sees the first 72 characters. The EFF check still reads the entire phrase.
 - **To state the obvious:** plaintext storage, phishing and malware skip the hash. No length helps there. A different password for every site limits the damage to one account.
 

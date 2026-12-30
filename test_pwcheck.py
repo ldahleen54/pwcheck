@@ -179,6 +179,71 @@ class Program(unittest.TestCase):
                                 ("gravel-pancake-oak-walnut", 7776**4)):
             self.assertEqual(pwcheck.phrase_guesses(phrase, words), guesses, phrase)
 
+    # Mostly words of 1 to 3 letters. The first 3 are famous, the others made up.
+    SHORT_WORDS = ("to be or not to be", "i love you so much", "correct horse battery staple", "a cat in a hat",
+                   "dog cat pig", "dog cat", "cat hat pig", "my red bus is big", "we go up and up", "the sun is hot",
+                   "an owl and a fox", "he ate an egg")
+
+    @staticmethod
+    def guesses(password):
+        """The guesses behind the table that the whole program prints."""
+        with mock.patch.object(pwcheck, "print_table") as table:
+            run(password)
+        return table.call_args.args[0]
+
+    def test_short_words_are_not_random(self):
+        for phrase in self.SHORT_WORDS:
+            for password in (phrase, phrase.replace(" ", "-"), phrase.replace(" ", "7"), phrase.title(), phrase.upper(),
+                             phrase.replace(" ", "_") + "7", phrase.replace(" ", ". ") + "!", "42 " + phrase):
+                out = run(password)
+                self.assertNotIn("randomly", out, password)
+                self.assertIn("Password has common words", out, password)
+
+    def test_joined_short_words_are_not_random(self):
+        for phrase in ("to be or not to be", "i love you so much", "if it is to be", "we are not so old", "dog cat pig"):
+            for password in (phrase.replace(" ", ""), phrase.title().replace(" ", "")):
+                self.assertNotIn("randomly", run(password), password)
+
+    def test_separators_add_little(self):
+        # At most the 33 symbols that can stand between the words
+        for phrase in self.SHORT_WORDS + ("let me in", "i want to believe", "may the force be with you"):
+            if len(phrase.split()) < 3:
+                continue
+            joined = self.guesses(phrase.replace(" ", ""))
+            for separator in " -_.7":
+                self.assertLessEqual(self.guesses(phrase.replace(" ", separator)), joined * 33, phrase)
+
+    def test_wide_separator_counts_once(self):
+        words = pwcheck.load_eff_words()
+        for phrase in ("to be or not to be", "gravel horse walnut", "gravel pancake walnut"):
+            self.assertEqual(pwcheck.phrase_guesses(phrase.replace(" ", " - "), words),
+                             pwcheck.phrase_guesses(phrase, words) * 100, phrase)
+        self.assertNotIn("randomly", run("to - be - or - not - to - be"))
+
+    def test_short_words_rating(self):
+        for password in ("to be or not to be", "to-be-or-not-to-be", "tobeornottobe", "To Be Or Not To Be", "i love you so much"):
+            self.assertIn("Rating: weak", run(password), password)
+        for password in ("iloveyousomuch", "dog-cat-pig", "dog-cat", "cat7"):
+            self.assertIn("Rating: very weak", run(password), password)
+
+    def test_random_passwords_stay_random(self):
+        import random
+        import string
+        rng = random.Random(1)
+        for characters, share in ((string.ascii_lowercase, 0.88), (string.ascii_letters + string.digits, 0.95),
+                                  (string.ascii_letters + string.digits + string.punctuation, 0.97)):
+            passwords = ["".join(rng.choices(characters, k=12)) for _ in range(300)]
+            stay = sum("if randomly generated" in run(password) for password in passwords)
+            self.assertGreaterEqual(stay / len(passwords), share, characters)
+
+    def test_generator_blocks_keep_their_rating(self):
+        self.assertIn("Rating: very strong\n\nTime to crack if randomly generated:", run("hufxyz-kipwob-gubda3"))
+
+    def test_odd_input(self):
+        for password in ("-", " ", "a", "7", "é", "---- ----", "é à ü", "İİİ", "ß-ß-ß", "to-bé-or-nöt", "猫 と 犬",
+                         "a" * 200, "to be " * 40, "a-" * 100, "\t\t", "x" * 73, "٣٣٣٣"):
+            self.assertIn("Rating: ", run(password), password)
+
     def test_random_blocks_are_no_phrase(self):
         # The first looks like the passwords Apple generates
         words = pwcheck.load_eff_words()
